@@ -616,7 +616,9 @@ export class Mind {
     }
     // "What does that mean" right after an answer like "zoned MU-3": the code just said.
     if (this.lastNamed && Date.now() - this.lastNamed.at < 10 * 60000 && /^(?:and )?what (?:does|do) (?:that|it|this|those) (?:mean|stand for)[?.!]*$|^what(?:'s| is) that[?.!]*$|^meaning[?.!]*$/i.test(input.trim())) input = `what does ${this.lastNamed.value} mean`
-    const continued = this.placeConversation && followPlaceQuestion(plain, this.placeConversation)
+    // A place talked about earlier does not claim "what about ash" when a data question came after it.
+    const dataIsNewer = !!this.lastAsk && this.lastAskAt > (this.lastPlace?.at || 0) && Date.now() - this.lastAskAt < 10 * 60000
+    const continued = this.placeConversation && !dataIsNewer && followPlaceQuestion(plain, this.placeConversation)
     if (continued) input = continued
     let read = { text: input, changed: false, swaps: [] as Array<[string, string]> }
     if (this.ctx.typoFix !== false && !this.lastAddress && !this.addressChoices && !this.awaitingPlace && !parsePlaceQuestion(normalizeCommand(input)) && !parsePlaceQuestion(input) && !outOfScope(normalizeCommand(input), this.org()) && !DISTANCE_Q.test(normalizeCommand(input)) && !OWNED_Q.test(normalizeCommand(input)) && !/^__/.test(input) && !((this.ctx.assistant || this.ctx.serverAssistant) && parseHandoff(input, (this.ctx.assistant || this.ctx.serverAssistant)!.label))) {
@@ -5795,6 +5797,24 @@ export class Mind {
     if (presets.some(p => flat(p.name) === flat(target))) return this.applyPreset(target)
     const nav = this.ctx.index.resolve(target, ['page', 'view', 'dialog', 'bookmark'], 2)
     if (nav?.actions?.[0]) { await this.act(nav.actions[0]); return { text: `Here's ${nav.title}.`, mood: 'acknowledge' } }
+    // "Zoom to Lincoln Park" is the park called that, not the whole Parks layer: a name with more words than the layer's own.
+    {
+      let loose: LayerEntry | null = null
+      try { loose = this.resolveLayer(target, true) } catch (err) { loose = null }
+      const own = loose ? flat(loose.title).split(' ').map(w => w.replace(/s$/, '')) : []
+      const extra = flat(target).split(' ').filter(w => w.length > 1 && !['the', 'layer', 'layers', 'all'].includes(w) && !own.includes(w.replace(/s$/, '')))
+      if ((!loose || extra.length) && this.ctx.featureSearch && live.ready && !/^\d/.test(target.trim())) {
+        let r: any = null
+        try { r = await this.featureNamed(target) } catch (err) { r = null }
+        if (r?.graphic) {
+          try { await live.show(r) } catch (err) { }
+          this.lastResults = [r]; this.lastResultsAt = Date.now(); this.lastLayer = r.entry.path
+          const ll = r.graphic.geometry ? this.toLatLon(r.graphic.geometry.type === 'point' ? r.graphic.geometry : (r.graphic.geometry.extent?.center || r.graphic.geometry)) : null
+          if (ll) this.lastPlace = { label: String(r.label || target), lat: ll[0], lon: ll[1], at: Date.now() }
+          return { text: `Here is **${r.label || target}**, in ${r.entry.title}.`, mood: 'pleased', results: [r], sources: [{ title: r.entry.title, detail: 'Layer in this app' }] }
+        }
+      }
+    }
     const e = this.resolveLayer(target)
     if (e) {
       const res = live.isVisible(e) ? { parents: [], children: [] } : live.setVisible(e, true)
