@@ -200,6 +200,8 @@ const RULES: Rule[] = [
   [/^(?:find|search(?: for)?|locate|look ?up|where(?:'s| is| are)|show me where)\s+(.+?)\s+(?:in|on|within|from)\s+(?:the\s+)?(.+?)\s*(?:layer)?[?.!]*$/i, (m, raw) => ({ name: 'find', target: clean(m[1]), scope: clean(m[2]), raw })],
   [/^(?:find|search(?: for)?|locate|look ?up|where(?:'s| is| are)|show me where)\s+(.+?)[?.!]*$/i, (m, raw) => ({ name: 'find', target: clean(m[1]), raw })],
 
+  // "Where can I eat", "where can we stay": the layer that holds such places, by an everyday word for it.
+  [/^where (?:can|could|do|should|would) (?:i|we|you|people|someone|one|visitors) (?:go (?:to|out to) )?(?:get (?:something|a bite) to )?(eat|dine|stay|sleep|shop|drink|worship|camp)(?: (?:around|near) here| in town| here| tonight| nearby)?[?.!]*$/i, (m, raw) => ({ name: 'find', target: ({ eat: 'restaurants', dine: 'restaurants', stay: 'hotels', sleep: 'hotels', shop: 'stores', drink: 'bars', worship: 'churches', camp: 'campgrounds' } as any)[m[1].toLowerCase()], raw })],
   // Navigation and widgets
   [new RegExp('^(?:close|hide|dismiss)\\s+' + ART + '(.+?)' + TAIL, 'i'), (m, raw) => ({ name: 'close', target: clean(m[1]), raw })],
   [new RegExp('^(?:zoom|go|take me|fly|navigate|jump|switch|pan|center|centre|move the map|center the map|centre the map|pan the map|zoom the map|zoom in on|zoom in to)\\s+(?:to|into|on|at)\\s+' + ART + '(.+?)' + TAIL, 'i'), (m, raw) => ({ name: 'goto', target: clean(m[1]), raw })],

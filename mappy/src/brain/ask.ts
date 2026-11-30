@@ -136,6 +136,39 @@ function knownValues (layer: AskLayer, f: QueryField): Array<{ label: string, st
   return (layer.values?.[f.name] || []).map(v => ({ label: String(v), stored: v }))
 }
 
+/**
+ * Everyday names for the same kind of place, for finding a layer by what people call its things:
+ * "hotels" for a Lodging layer, "restaurants" for Eating and Drinking. Kept strict: only words that
+ * mean the same thing, so one never picks a layer of another kind.
+ */
+const PLACE_KIN: string[][] = [
+  ['hotel', 'motel', 'inn', 'lodging', 'accommodation'],
+  ['restaurant', 'diner', 'cafe', 'eatery', 'dining', 'eating', 'eat', 'food'],
+  ['bar', 'pub', 'tavern', 'brewery', 'drinking'],
+  ['grocery', 'grocer', 'supermarket', 'groceries'],
+  ['winery', 'wineries', 'vineyard'],
+  ['trash', 'garbage', 'refuse', 'rubbish'],
+  ['police', 'cop', 'sheriff'],
+  ['hospital', 'clinic', 'medical'],
+  ['bus', 'transit'],
+  ['bike', 'bicycle', 'cycling'],
+  ['creek', 'stream'],
+  ['church', 'worship'],
+  ['cemetery', 'graveyard', 'cemeteries'],
+  ['shop', 'store', 'retail'],
+  ['business', 'company', 'companies', 'businesses'],
+  ['art', 'artwork', 'sculpture', 'mural'],
+  ['solar', 'photovoltaic', 'pv']
+]
+const kinStem = (w: string): string => w.toLowerCase().replace(/ies$/, 'y').replace(/(?:ing|es|s)$/, '')
+/** The other everyday words for a word: "hotels" gives lodging, motel, inn... Empty when it has none. */
+export function placeKin (word: string): string[] {
+  const k = kinStem(word)
+  if (k.length < 3) return []
+  const g = PLACE_KIN.find(group => group.some(x => kinStem(x) === k))
+  return g ? g.filter(x => kinStem(x) !== k) : []
+}
+
 interface LayerHit { layer: AskLayer, start: number, end: number, /** The name's words, when they were found apart from each other. */ words?: string[] }
 /** The layer a sentence names: "parcels", "the fire hydrants", "hydrant". The longest name wins. */
 export function mentionedLayer (text: string, layers: AskLayer[]): LayerHit | null {
@@ -171,6 +204,14 @@ export function mentionedLayer (text: string, layers: AskLayer[]): LayerHit | nu
     const start = Math.min(...ats)
     best = { layer: l, start, end: start, words }
     bestLen = words.join('').length
+  }
+  if (best) return best
+  // "Hotels" for a Lodging layer: an everyday word for what one layer, and only one, holds.
+  for (const w of t.trim().split(' ')) {
+    const kin = placeKin(w).map(kinStem)
+    if (!kin.length) continue
+    const fits = layers.filter(l => l.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').some(x => kin.includes(kinStem(x))))
+    if (fits.length === 1) { const at = t.indexOf(` ${w} `); return { layer: fits[0], start: at, end: at + w.length + 1 } }
   }
   return best
 }

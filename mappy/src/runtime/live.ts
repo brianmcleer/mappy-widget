@@ -31,6 +31,7 @@ const AREA_NOUN = /^(?:zon(?:e|ing)|district|area|boundar(?:y|ie)|limit|region|m
 function sameUrl (a: string, b: string): boolean { const n = (u: string) => String(u || '').trim().replace(/\/+$/, '').replace(/^http:/i, 'https:').toLowerCase(); return !!a && !!b && n(a) === n(b) }
 import { fieldLabel } from '../brain/fields'
 import { harden } from './sturdy'
+import { placeKin } from '../brain/ask'
 
 export interface LayerEntry {
   key: string
@@ -833,11 +834,12 @@ export class LiveMap {
       const have = words(e.title)
       // Other forms of one word: "zone" is the Zoning layer, "limit" the City Limits boundary.
       // Count the title's words that were matched, once each ("sanitary sewer" is one sewer).
-      const hit = new Set(want.map(w => have.includes(w) ? w : (FORMS[w] || []).find(f => have.includes(f))).filter(Boolean)).size
+      const forms = (w: string): string[] => [...(FORMS[w] || []), ...placeKin(w).map(stem)]
+      const hit = new Set(want.map(w => have.includes(w) ? w : forms(w).find(f => have.includes(f))).filter(Boolean)).size
       if (!hit) continue
       // "Flood zone" is not the Zoning layer and "school district" is not Council Districts: when only the
       // everyday word for an area matched and the word that says which kind did not, it is another thing.
-      const matched = want.filter(w => have.includes(w) || (FORMS[w] || []).some(f => have.includes(f)))
+      const matched = want.filter(w => have.includes(w) || forms(w).some(f => have.includes(f)))
       if (matched.length < want.length && matched.every(w => AREA_NOUN.test(w)) && want.some(w => !matched.includes(w) && !AREA_NOUN.test(w) && w.length > 2)) continue
       // "Zoning" is not a flood zone, fire zone or school zone: a title with another domain's word is not the zoning layer.
       if (want.every(w => /^zon/.test(w)) && !have.includes('zoning') && /\b(?:flood|fema|fire|school|evacuation|snow|hazard|overlay|watershed|utility|sewer|water|parking|speed|time|climate|hardiness)\b/.test(flat(e.title))) continue

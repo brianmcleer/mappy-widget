@@ -82,6 +82,7 @@ import type { QueryField } from '../brain/analysis'
 import type { Ask } from '../brain/ask'
 import { numericField, sizeField } from '../brain/analysis'
 import { lineLength, rankLines, rankAreas, schemaOf, loadValues, runAsk, probeText } from './ask'
+import { placeKin } from '../brain/ask'
 import { parseCare, contactActions, contactText, stuckLine, readMisses, addMiss, missesText, missesMail, missesCsv, maskNumbers, worthKeeping, privacyText } from '../brain/care'
 import type { Contact, Miss } from '../brain/care'
 import { readSend, sendChip } from '../brain/sendPlace'
@@ -4325,7 +4326,13 @@ export class Mind {
     }
     const contains = all.filter(e => flat(e.title).includes(f) || (f.length >= 4 && sing(flat(e.title)).includes(sing(f))))
     if (contains.length) return prefer(contains.sort((a, b) => a.title.length - b.title.length))
-    if (quiet) return null
+    // "Hotels" for a Lodging layer: an everyday word for what one layer holds.
+    const words = f.split(' ')
+    if (words.length <= 2) {
+      const leaves = all.filter(e => !e.isGroup)
+      const hit = mentionedLayer(f, leaves.map(e => ({ key: e.key, title: e.title, fields: [] })))
+      if (hit && ` ${f} `.slice(hit.start, hit.end).trim() === words[words.length - 1]) return leaves.find(e => e.key === hit.layer.key) || null
+    }
     return null
   }
 
@@ -4617,7 +4624,10 @@ export class Mind {
     if (/\d/.test(words)) return null
     const f = flat(words).replace(/\b(?:layer|layers|all|the)\b/g, ' ').trim()
     const title = flat(e.title)
-    if (!(title === f || title === f.replace(/s$/, '') || title.replace(/s$/, '') === f.replace(/s$/, '') || title.split(' ').includes(f))) return null
+    // The layer's own name, or an everyday word for what it holds ("restaurants" for Eating and Drinking).
+    const kin = f.split(' ').length === 1 ? placeKin(f).map(k => k.replace(/(?:ing|es|s)$/, '')) : []
+    const byKin = kin.length > 0 && title.split(' ').some(w => kin.includes(w.replace(/(?:ing|es|s)$/, '')))
+    if (!(title === f || title === f.replace(/s$/, '') || title.replace(/s$/, '') === f.replace(/s$/, '') || title.split(' ').includes(f) || byKin)) return null
     const before = live.snapshot()
     const result = live.setVisible(e, true)
     const turnedOn = live.remember(before, `turn on ${e.title}`)
@@ -4657,7 +4667,7 @@ export class Mind {
       const col = reply.table?.columns.findIndex(c => c && nameField && flat(c) === flat(fieldLabel({ name: nameField, alias: (Array.from(t?.fields || []) as any[]).find(x => x.name === nameField)?.alias }))) ?? -1
       const names = col >= 0 ? rows.map(r => r[col]).filter(Boolean) : []
       if (names.length) {
-        return { text: `**${e.title}** (${reply.page?.hasNext ? `first ${names.length}` : names.length}):\n${names.map(n => `- ${n}`).join('\n')}${reply.page?.hasNext ? '\n...and more.' : ''}`, mood: 'talk', sources: reply.sources, actions: [{ type: 'ask', q: `count ${e.key}`, label: 'How many in all?' }, ...(this.ctx.openInTable ? [this.tableAction(e, {})] : [{ type: 'ask' as const, q: `show table ${e.key}`, label: 'Browse rows' }])] }
+        return { text: `**${e.title}** (${reply.page?.hasNext || names.length >= Math.max(10, this.ctx.maxResults) ? `first ${names.length}` : names.length}):\n${names.map(n => `- ${n}`).join('\n')}${reply.page?.hasNext ? '\n...and more.' : ''}`, mood: 'talk', sources: reply.sources, actions: [{ type: 'ask', q: `count ${e.key}`, label: 'How many in all?' }, ...(this.ctx.openInTable ? [this.tableAction(e, {})] : [{ type: 'ask' as const, q: `show table ${e.key}`, label: 'Browse rows' }])] }
       }
       return reply
     } catch (err) { return null }
