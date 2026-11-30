@@ -68,7 +68,7 @@ class RestLayer {
     if (Array.isArray(q.orderByFields) && q.orderByFields.length) p.orderByFields = q.orderByFields.join(',')
     return p
   }
-  async run (kind, p) { const t0 = Date.now(); let j; try { j = await post(this.url + '/query', p) } catch (e) { if (LOG) console.log('      FAILED', this.id, kind, p.geometryType || '', String(e.message).slice(0, 200)); throw e } if (LOG) console.log(`      ${this.id}.${kind} ${p.spatialRel ? p.spatialRel.replace('esriSpatialRel', '') + (p.distance ? ' ' + p.distance + 'ft' : '') : ''} ${p.objectIds ? 'ids:' + p.objectIds.split(',').length : ''} ${p.geometryType || ""} where=${String(p.where).slice(0, 60)} ${Date.now() - t0}ms`); return j }
+  async run (kind, p) { const t0 = Date.now(); let j; try { j = await post(this.url + '/query', p) } catch (e) { if (LOG) console.log('      FAILED', this.id, kind, p.geometryType || '', String(e.message).slice(0, 200), JSON.stringify({ ...p, geometry: p.geometry ? '(shape)' : undefined }).slice(0, 300)); throw e } if (LOG) console.log(`      ${this.id}.${kind} ${p.spatialRel ? p.spatialRel.replace('esriSpatialRel', '') + (p.distance ? ' ' + p.distance + 'ft' : '') : ''} ${p.objectIds ? 'ids:' + p.objectIds.split(',').length : ''} ${p.geometryType || ""} where=${String(p.where).slice(0, 60)} ${Date.now() - t0}ms`); return j }
   async queryFeatures (q) {
     const p = this.params(q)
     p.outFields = Array.isArray(q.outFields) && q.outFields.length ? q.outFields.join(',') : (p.outStatistics ? undefined : '*')

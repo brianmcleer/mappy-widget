@@ -27,6 +27,8 @@ export function schemaOf (live: LiveMap, e: LayerEntry): AskLayer {
   return { key: e.key, title: e.title, aka: said !== e.title ? [said] : undefined, path: e.path, fields: Array.from(t?.fields || []) as QueryField[], values: (t && VALUES.get(t)) || undefined, displayField: t?.displayField, isTable: e.isTable }
 }
 
+const TRIES = new WeakMap<object, number>()
+
 /** Reads the distinct values of a layer's short text fields, once. Fields with many values (names, addresses) are left as free text. */
 export async function loadValues (live: LiveMap, e: LayerEntry): Promise<void> {
   const t = live.target(e)
@@ -34,6 +36,7 @@ export async function loadValues (live: LiveMap, e: LayerEntry): Promise<void> {
   if (!LOADING.has(t)) {
     LOADING.set(t, (async () => {
       const out: { [field: string]: string[] } = {}
+      let failed = 0
       try {
         if (t.load && !t.loaded) await withTimeout(t.load(), 8000)
         // Fields that hold a short list of kinds (zoning, status, material) come first; names, addresses,
@@ -48,6 +51,12 @@ export async function loadValues (live: LiveMap, e: LayerEntry): Promise<void> {
           return score
         }
         const fields = (Array.from(t.fields || []) as any[]).filter(f => isText(f) && !hidden(f) && !f.domain?.codedValues && /^[a-z_][a-z0-9_.]*$/i.test(f.name) && !(f.length > 255)).map(f => ({ f, k: kind(f) })).filter(x => x.k > 0).sort((a, b) => b.k - a.k).slice(0, 14).map(x => x.f)
+        // A layer whose only text is a kind of field usually skipped (a postal code layer's ZIP, a list of ids):
+        // that field is how its features are named, so it is read after all.
+        if (!fields.length) {
+          const only = (Array.from(t.fields || []) as any[]).find(f => isText(f) && !hidden(f) && !f.domain?.codedValues && /^[a-z_][a-z0-9_.]*$/i.test(f.name) && !(f.length > 255) && !LINKISH.test(`${f.name} ${f.alias || ''}`))
+          if (only) fields.push(only)
+        }
         await Promise.all(fields.map(async f => {
           try {
             const q: any = t.createQuery ? t.createQuery() : { where: t.definitionExpression || '1=1' }
@@ -56,9 +65,14 @@ export async function loadValues (live: LiveMap, e: LayerEntry): Promise<void> {
             const vals = Array.from(new Set((Array.from(r?.features || []) as any[]).map(g => g.attributes?.[f.name]).filter(v => v != null && String(v).trim() !== '').map(v => String(v))))
             // A field with more values than this is free text (owners, addresses): matched by "contains", not by value.
             if (vals.length && vals.length <= MAX_VALUES && !r?.exceededTransferLimit) out[f.name] = vals
-          } catch (err) { /* a field that cannot be read is just not matched by value */ }
+          } catch (err) { failed++ /* a field that cannot be read is just not matched by value */ }
         }))
-      } catch (err) { }
+      } catch (err) { failed++ }
+      // A service that did not answer just now (they have bad moments) is asked again next time;
+      // only a reading that worked, or failed twice, is kept for the session.
+      const tries = (TRIES.get(t) || 0) + 1
+      TRIES.set(t, tries)
+      if (failed && !Object.keys(out).length && tries < 3) { LOADING.delete(t); return out }
       VALUES.set(t, out)
       return out
     })())

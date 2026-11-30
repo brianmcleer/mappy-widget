@@ -2806,6 +2806,17 @@ export class Mind {
         // Its own name first: "Compass Park" is one park, not parks with "compass" somewhere in a field.
         const own = namedFeature(words, mine)
         if (own && /^[a-z_][a-z0-9_.]*$/i.test(own.field.name)) return anchorFromLayer(live, e, `${own.field.name} = '${own.value.replace(/'/g, "''")}'`, own.value)
+        // "Council district A", "zip code 81501": the layer by name and one of its values after it. The short
+        // word after the name is the whole point, so it is matched to a value or said to be missing, never dropped.
+        const spaced = ` ${words.toLowerCase().replace(/[^a-z0-9$%.<>=+-]+/g, ' ')} `
+        const after = spaced.slice(layer.end).trim()
+        const noun = (e.title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).pop() || '').replace(/ies$/, 'y').replace(/s$/, '')
+        if (after && !layer.words) {
+          for (const cand of [words, `${noun} ${after}`, after]) {
+            const v = namedValue(cand, mine)
+            if (v && /^[a-z_][a-z0-9_.]*$/i.test(v.field.name)) return anchorFromLayer(live, e, `${v.field.name} = '${String(v.value).replace(/'/g, "''")}'`, String(v.value))
+          }
+        }
         let a: Ask | null = null
         try { a = readAsk(`list ${words}`, mine, { fallback: e.key }) } catch (err) { a = null }
         if (a && a.unknown.length) { let clause: any = null; try { clause = await probeText(live, e, a.unknown.join(' '), askWhere(a)) } catch (err) { } ; a = clause ? { ...a, clauses: [...a.clauses, clause], unknown: [] } : null }
@@ -2813,15 +2824,29 @@ export class Mind {
         const stemOf = (x: string): string => x.toLowerCase().replace(/(?:ies)$/, 'y').replace(/(?:es|s)$/, '')
         const titleWords = e.title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(stemOf)
         const all = words.toLowerCase().split(/[^a-z0-9]+/).filter(x => x && !/^(?:the|a|an|any|all|of)$/.test(x)).every(x => titleWords.includes(stemOf(x)))
+        // Words after the layer's name that matched nothing ("district Q"): say so with what there is, rather than answer for every district.
+        if (after && !layer.words && (!a || !a.clauses.length)) {
+          // The values of the field named like the layer's things ("District" for council districts), else the shortest list.
+          const nounField = fieldFor(noun, mine[0].fields, 'text')
+          const vals = (nounField && mine[0].values?.[nounField.name]) || Object.keys(mine[0].values || {}).map(k => mine[0].values![k]).filter(v => v.length > 1 && v.length <= 40).sort((x, y) => x.length - y.length)[0] || []
+          return { text: `I could not find “${clip(after, 30)}” in **${e.title}**.${vals.length ? ` It has: ${vals.slice(0, 12).join(', ')}${vals.length > 12 ? '...' : ''}.` : ''}`, mood: 'confused' }
+        }
         if (a || all) {
           const saidFilter = a ? askSaid(a) : ''
           const one = /^(?:a|an|any|one)\s/i.test(read.anchor) || !/s$/i.test(words)
-          const label = saidFilter ? `${e.title.toLowerCase()} (${saidFilter})` : one ? `${/^[aeiou]/i.test(e.title) ? 'an' : 'a'} ${e.title.toLowerCase().replace(/ies$/, 'y').replace(/s$/, '')}` : e.title.toLowerCase()
+          // "Zip Code 81501" says it all; a longer filter is added to the layer's name.
+          const namesItself = !!a && a.clauses.length === 1 && saidFilter.length <= 30 && fieldLabel(a.clauses[0].field).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).every(x => titleWords.includes(stemOf(x)))
+          const label = saidFilter && namesItself ? saidFilter : saidFilter ? `${e.title.toLowerCase()} (${saidFilter})` : one ? `${/^[aeiou]/i.test(e.title) ? 'an' : 'a'} ${e.title.toLowerCase().replace(/ies$/, 'y').replace(/s$/, '')}` : e.title.toLowerCase()
           return anchorFromLayer(live, e, a ? askWhere(a) : '', label)
         }
       }
       // A feature called by its own name: "Compass Park", "Ward 3", "the floodplain".
-      for (const e of entries.slice(0, 12)) { try { await loadValues(live, e) } catch (err) { } }
+      // Areas first (a zone, a district, a postal code is what a place is "in"), then the rest; together, not one after another.
+      {
+        const isArea = (e: LayerEntry): boolean => /polygon/i.test(String(live.target(e)?.geometryType || ''))
+        const first = [...entries.filter(isArea), ...entries.filter(e => !isArea(e))].slice(0, 48)
+        await Promise.all(first.map(async e => { try { await loadValues(live, e) } catch (err) { } }))
+      }
       // "The R-4 zone", "Ward 3 district": the name with or without the word for the kind of area.
       const short = words.replace(/\s+(?:zoning district|zone|district|area|boundary|limits|neighbou?rhood|subdivision|precinct)s?$/i, '').trim()
       const everything = entries.map(e => schemaOf(live, e))

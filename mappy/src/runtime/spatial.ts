@@ -73,13 +73,25 @@ async function pool<T> (items: T[], size: number, work: (item: T, index: number)
 }
 
 /** The features of a layer that make up the other side of a question, as shapes in longitude and latitude. */
+/**
+ * The field that names a layer's features. Its display field when the layer really has it (some
+ * services name one that was left out), else the first plain text field that is not a link or an id.
+ */
+export function labelField (t: any): string {
+  const fields = Array.from(t?.fields || []) as any[]
+  if (t?.displayField && fields.some(f => f.name === t.displayField)) return String(t.displayField)
+  const text = fields.filter(f => /string/i.test(String(f.type || '')) && !/global|guid/i.test(f.name) && !/\b(?:url|link|website|photo|picture|image)\b/i.test(`${f.name} ${f.alias || ''}`))
+  const pick = text.find(f => /name|label|title/i.test(f.name)) || text[0]
+  return pick ? String(pick.name) : ''
+}
+
 export async function anchorFromLayer (live: LiveMap, entry: LayerEntry, where: string, label: string): Promise<Anchor> {
   const t = live.target(entry)
   if (!t || typeof t.queryFeatures !== 'function') throw new Error(`**${entry.title}** cannot be used that way: it does not answer queries.`)
   if (t.load && !t.loaded) await withTimeout(t.load(), 8000)
   const q: any = t.createQuery ? t.createQuery() : { where: t.definitionExpression || '1=1' }
   q.where = both(String(q.where || '1=1'), where)
-  q.outFields = [t.objectIdField, t.displayField].filter(Boolean)
+  q.outFields = [t.objectIdField, labelField(t)].filter(Boolean)
   q.returnGeometry = true
   q.outSpatialReference = WGS
   q.num = MAX_ANCHORS + 1
@@ -91,11 +103,11 @@ export async function anchorFromLayer (live: LiveMap, entry: LayerEntry, where: 
     try { const c: any = t.createQuery ? t.createQuery() : {}; c.where = q.where; capped = Number(await withTimeout(t.queryFeatureCount(c), 12000)) } catch (e) { capped = all.length }
   }
   const geoms = used.map(f => jsonOf(f.geometry))
-  const display = (Array.from(t.fields || []) as QueryField[]).find(f => f.name === t.displayField)
+  const display = (Array.from(t.fields || []) as QueryField[]).find(f => f.name === labelField(t))
   return {
     label, geoms, area: geoms.length > 0 && geoms.every(isArea), key: entry.key,
     ids: t.objectIdField ? used.map(f => Number(f.attributes?.[t.objectIdField])).filter(Number.isFinite) : undefined,
-    names: used.map((f, i) => { const v = t.displayField ? f.attributes?.[t.displayField] : null; return v == null || v === '' ? `${entry.title} ${i + 1}` : (display ? sayValue(display, v) : String(v)) }),
+    names: used.map((f, i) => { const v = labelField(t) ? f.attributes?.[labelField(t)] : null; return v == null || v === '' ? `${entry.title} ${i + 1}` : (display ? sayValue(display, v) : String(v)) }),
     capped
   }
 }
@@ -107,7 +119,7 @@ export async function areaAt (live: LiveMap, entry: LayerEntry, at: [number, num
   const q: any = t.createQuery ? t.createQuery() : { where: t.definitionExpression || '1=1' }
   q.geometry = { type: 'point', x: at[1], y: at[0], spatialReference: WGS }
   q.spatialRelationship = 'intersects'
-  q.outFields = [t.objectIdField, t.displayField].filter(Boolean)
+  q.outFields = [t.objectIdField, labelField(t)].filter(Boolean)
   q.returnGeometry = true
   q.outSpatialReference = WGS
   q.num = 1

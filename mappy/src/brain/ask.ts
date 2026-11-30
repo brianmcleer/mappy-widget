@@ -265,17 +265,8 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   let t = ` ${input.toLowerCase().replace(/[’`]/g, "'").replace(/[?!]+\s*$/, '').replace(/(\d),(\d{3})/g, '$1$2').replace(/[^a-z0-9$%.<>=+' -]+/g, ' ').replace(/\s+/g, ' ').trim()} `
   t = t.replace(/\b(are|is|was|were|do|does|did|have|has)n't\b/g, '$1 not').replace(/\bnon[- ](?=[a-z])/g, 'not ').replace(/\b(?:that|which) (?:are|is) not\b/g, 'not')
   if (t.length < 5 || t.length > 200 || SPATIAL.test(t)) return null
-  // A layer named with a number in it ("2023 Sales") and asked for with the words apart ("sale price in 2023"):
-  // the number is the layer's, so it is taken out before it can be read as a year or an amount.
-  let numbered: AskLayer | null = null
-  {
-    const withNumber = layers.filter(l => /\d/.test(l.title))
-    const pre = withNumber.length ? mentionedLayer(t, withNumber) : null
-    if (pre?.words) {
-      numbered = pre.layer
-      for (const w of pre.words.filter(x => /\d/.test(x))) t = t.replace(new RegExp(` (?:in |for |from |during |of )?${w} `), ' ')
-    }
-  }
+  // Found on the words as typed, before anything is rewritten; used further down.
+  const numberedHit = (() => { const withNumber = layers.filter(l => /\d/.test(l.title)); return withNumber.length ? mentionedLayer(t, withNumber) : null })()
   if (/\b(?:percent|percentage|share of|fraction|proportion|%|in (?:the )?(?:current |map )?(?:view|extent)|on (?:the |my )?screen)\b/.test(t)) return null
   if (/^ (?:turn|switch|toggle|hide|zoom|pan|go|open|close|print|measure|undo|redo|save|delete|only show|filter|clear|reset|pin|drop|rotate|tilt|set|make|change) /.test(t)) return null
   const eat = (re: RegExp): RegExpMatchArray | null => { const m = t.match(re); if (m) t = `${t.slice(0, m.index)} ${t.slice((m.index || 0) + m[0].length)}`.replace(/\s+/g, ' '); return m }
@@ -289,6 +280,18 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
     for (const x of all) { const at = t.indexOf(` ${x.label} `); if (at >= 0 && tagged.length < 20) { let i = tagged.findIndex(f => f.name === x.f.name && fieldLabel(f) === fieldLabel(x.f)); if (i < 0) { tagged.push(x.f); i = tagged.length - 1 } t = `${t.slice(0, at)} fld${String.fromCharCode(97 + i)}x ${t.slice(at + x.label.length + 1)}` } }
   }
   const tagOf = (w: string): QueryField | null => { const g = w.match(/^fld([a-z])x$/); return g ? tagged[g[1].charCodeAt(0) - 97] || null : null }
+  // A layer named with a number in it ("2023 Sales") and asked for with the words apart ("sale price in 2023",
+  // "commercial sales in 2026"): the words are the layer's, so they are taken out before the number can be read
+  // as a year or an amount, or "sales" as the Sale Price field. A field named outright was tagged above and stays.
+  let numbered: AskLayer | null = null
+  {
+    const pre = numberedHit
+    if (pre?.words) {
+      numbered = pre.layer
+      for (const w of pre.words) t = /\d/.test(w) ? t.replace(new RegExp(` (?:in |for |from |during |of )?${w} `), ' ') : t.replace(new RegExp(` (?:${w}|${w.replace(/s$/, '')}|${w}s) `), ' ')
+      t = t.replace(/\s+/g, ' ')
+    }
+  }
 
   // ---- the shape of the question
   let ownerRank: '' | 'land' | 'count' = ''
@@ -427,13 +430,15 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
       const before = c[1].replace(/¦/g, ' ').replace(/\s+/g, ' ').trim()
       const after = t.slice((c.index || 0) + c[0].length).trim().split(' ').slice(0, 2).join(' ')
       // "before/after 1990" on its own is a year; a four-digit number with "built" or "installed" too.
-      const f = unitField(c[4] || '', before, MONEYISH.test(c[0])) || fieldOf(after, 'number')
+      // A large bare amount with nothing named ("sales over 500000") is money when the layer has a field for it.
+      const f = unitField(c[4] || '', before, MONEYISH.test(c[0])) || fieldOf(after, 'number') || (value >= 10000 && !c[4] ? moneyField(fields) : null)
       if (!f) continue
       // "older than 30 years": a year field compared the other way round.
       const years = /years? old/.test(c[4] || '') || (/years?/.test(c[4] || '') && /older|newer/.test(c[0]))
       const sqlOp = years ? ({ '>': '<', '<': '>', '>=': '<=', '<=': '>=', '=': '=' } as any)[op] : op
       const sqlValue = years ? now.getFullYear() - value : value
-      clauses.push({ field: f, sql: `${sqlName(f)} ${sqlOp} ${sqlValue}`, said: `${fieldLabel(f)} ${years ? (op === '>' ? 'before' : op === '<' ? 'after' : 'in') : saidOp} ${years ? sqlValue : value.toLocaleString()}`.replace(/\s+/g, ' ') })
+      // A number kept as text (a postal code, a district number) is compared as text.
+      clauses.push({ field: f, sql: isText(f) && sqlOp === '=' ? `${sqlName(f)} = '${String(c[2]).replace(/,/g, '')}'` : `${sqlName(f)} ${sqlOp} ${sqlValue}`, said: `${fieldLabel(f)} ${years ? (op === '>' ? 'before' : op === '<' ? 'after' : 'in') : saidOp} ${years ? sqlValue : value.toLocaleString()}`.replace(/\s+/g, ' ') })
       t = t.replace(c[0], ` ${c[1].split(' ').filter(w => w === '¦' || (tagOf(w) !== f && !fieldFor(w, [f as QueryField]))).join(' ')} `)
       found = true
       break
@@ -453,7 +458,7 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   // "diameter 8", "with a speed limit of 30": a number field's own word, then a number.
   if ((m = t.match(/\b([a-z]{3,}(?: [a-z]{3,})?|fld[a-z]x)\s+(?:of |is |= ?|equal to )?(\d[\d.]*)\b(?!\s*(?:st|nd|rd|th|ave|street)\b)/))) {
     const f = fieldOf(m[1], 'number') || fieldOf(m[1].split(' ').pop() as string, 'number')
-    if (f && !/year|\byr\b/i.test(`${f.name} ${f.alias || ''} ${fieldLabel(f)}`) && !clauses.some(c => c.field === f)) { clauses.push({ field: f, sql: `${sqlName(f)} = ${Number(m[2])}`, said: `${fieldLabel(f)} ${Number(m[2])}` }); t = t.replace(m[0], ' ') }
+    if (f && !/year|\byr\b/i.test(`${f.name} ${f.alias || ''} ${fieldLabel(f)}`) && !clauses.some(c => c.field === f)) { clauses.push({ field: f, sql: isText(f) ? `${sqlName(f)} = '${String(m[2]).replace(/[^0-9.]/g, '')}'` : `${sqlName(f)} = ${Number(m[2])}`, said: `${fieldLabel(f)} ${String(m[2])}` }); t = t.replace(m[0], ' ') }
   }
   // "4 lanes", "4-lane", "2 stories": a whole number right before a field's own word.
   if ((m = t.match(/\b(\d{1,4})[ -]([a-z0-9]{3,})\b/))) {
@@ -535,7 +540,18 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   freeText(/\b(?:named|called)\s+([a-z0-9&.' -]{2,40}?)\s*(?=$| and | that | with )/, 'name')
   freeText(/\b(?:on|along)\s+([a-z0-9.' -]{2,30}? (?:st|street|ave|avenue|rd|road|dr|drive|blvd|ln|lane|way|ct|court|pl|place|hwy|highway))\b/, fieldFor('address', fields, 'text') ? 'address' : 'name')
 
+  // A postal code said with the layer ("grocery stores in 81501") is the layer's own ZIP field when it has one.
+  {
+    const zf = fields.find(f => !hidden(f) && /\b(?:zip|zip ?code|zipcode|postal(?: ?code)?|post ?code)\b/i.test(`${f.name.replace(/[_.]/g, ' ')} ${f.alias || ''}`))
+    const z = zf ? t.match(/ (?:(?:in|for|with|at|of) )?(?:(?:the )?(?:zip|zip code|zipcode|postal code) )?(\d{5})(?:-\d{4})? /) : null
+    if (zf && z && !clauses.some(c => c.field === zf)) {
+      try { clauses.push({ field: zf, sql: isText(zf) ? `${sqlName(zf)} LIKE '${z[1]}%'` : `${sqlName(zf)} = ${Number(z[1])}`, said: `${fieldLabel(zf)} ${z[1]}` }); t = t.replace(z[0], ' ') } catch (e) { }
+    }
+  }
+
   // ---- what is asked for
+  // A number nothing above made use of is kept as a word that needs an answer; dropping it would answer a wider question than was asked.
+  const strays = rest().filter(w => /^\d{3,}$/.test(w) && !(limit && Number(w) === limit))
   const left = rest().filter(w => !STOP.has(w) && !/^[\d$%.<>=+-]+$/.test(w))
   const looseWords = left.length > 0
   if (ownerRank) { const of = fieldFor('owner', fields, 'text'); if (of) { const size = fieldFor('acres', fields, 'number'); return { layer: L.key, kind: 'group', clauses, group: of, field: ownerRank === 'land' && size ? size : undefined, stat: ownerRank === 'land' && size ? 'sum' : undefined, order: order || 'desc', limit: limit || 5, unknown: [] } } }
@@ -603,7 +619,7 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   // Nothing recognized beyond a layer name: not a data question (the layer card answers "parcels").
   if (kind === 'list' && !clauses.length && !left.length && !/^ (?:which|what|list|show|find|get|give) /.test(` ${input.toLowerCase()} `.replace(/\s+/g, ' '))) return null
   if (kind === 'list' && !clauses.length && !left.length) return null
-  const unknown = left.filter(w => w.length > 1 && !tagOf(w) && !fieldFor(w, fields) && !ownWords.has(stem(w)) && !THING.test(w))
+  const unknown = [...left.filter(w => w.length > 1 && !tagOf(w) && !fieldFor(w, fields) && !ownWords.has(stem(w)) && !THING.test(w)), ...strays]
   return {
     layer: L.key, kind, clauses,
     field: kind === 'group' ? (stat ? field || undefined : undefined) : field || undefined,

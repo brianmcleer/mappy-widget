@@ -20,7 +20,7 @@ const matches = (row, where) => { const m = String(where || '1=1').match(/^Type 
 function weakLayer (log) {
   return {
     objectIdField: 'OBJECTID',
-    fields: [{ name: 'OBJECTID', type: 'oid' }],
+    fields: [{ name: 'OBJECTID', type: 'oid' }, { name: 'Name', type: 'string' }, { name: 'Type', type: 'string' }, { name: 'Acres', type: 'double' }],
     createQuery () { return { where: '1=1' } },
     async queryFeatureCount (q) { log.push('count'); throw Object.assign(new Error('Unable to complete operation.'), { name: 'request:server' }) },
     async queryObjectIds (q) { log.push('ids'); throw new Error('Unable to complete operation.') },
@@ -46,8 +46,8 @@ test('a count the service refuses is counted from the rows, and not refused twic
   const log = []; const t = S.harden(weakLayer(log))
   assert.equal(await t.queryFeatureCount({ where: '1=1' }), 6)
   assert.equal(await t.queryFeatureCount({ where: "Type = 'Regional'" }), 3)
-  assert.deepEqual(log, ['count', 'plain', 'plain'], 'the second count goes straight to the rows')
-  assert.deepEqual(S.refused(t), ['count'])
+  assert.deepEqual(log, ['count', 'ids', 'plain', 'plain'], 'the id list is tried once, and the second count goes straight to the rows')
+  assert.deepEqual(S.refused(t).sort(), ['count', 'ids'])
   assert.equal(await t.queryFeatureCount(), 6, 'no query given: every row')
 })
 
@@ -102,6 +102,31 @@ test('a layer bigger than one answer is read a page at a time', async () => {
   assert.deepEqual(r.features.map(f => f.attributes), [{ Owner: 'City', n: 16 }, { Owner: 'County', n: 9 }])
   assert.deepEqual(log, [0, 10, 20])
   assert.equal(await t.queryFeatureCount({ where: '1=1' }), 25)
+})
+
+test('a refused count is taken from the id list when the service gives one', async () => {
+  const log = []
+  const t = S.harden({
+    objectIdField: 'OBJECTID', fields: [], createQuery () { return { where: '1=1' } },
+    async queryFeatureCount () { log.push('count'); throw new Error('Unable to complete operation.') },
+    async queryObjectIds () { log.push('ids'); return Array.from({ length: 4430 }, (_, i) => i) },
+    async queryFeatures () { log.push('rows'); return { features: [], exceededTransferLimit: true } }
+  })
+  assert.equal(await t.queryFeatureCount({ where: '1=1' }), 4430)
+  assert.deepEqual(log, ['count', 'ids'])
+})
+
+test('a field the layer does not have is left out of the request, not sent to be refused', async () => {
+  const seen = []
+  const t = S.harden({
+    objectIdField: 'OBJECTID', fields: [{ name: 'OBJECTID', type: 'oid' }, { name: 'ZIPCODE', type: 'string' }], displayField: 'NAME',
+    createQuery () { return { where: '1=1' } },
+    async queryFeatures (q) { seen.push({ out: q.outFields, sort: q.orderByFields }); return { features: [] } }
+  })
+  await t.queryFeatures({ where: '1=1', outFields: ['OBJECTID', 'NAME'], orderByFields: ['NAME', 'ZIPCODE DESC'] })
+  await t.queryFeatures({ where: '1=1', outFields: ['NAME'] })
+  await t.queryFeatures({ where: '1=1', outFields: ['*'], orderByFields: ['ZIPCODE'] })
+  assert.deepEqual(seen, [{ out: ['OBJECTID'], sort: ['ZIPCODE DESC'] }, { out: ['OBJECTID'], sort: undefined }, { out: ['*'], sort: ['ZIPCODE'] }])
 })
 
 test('small pieces: statistics and sorting', () => {

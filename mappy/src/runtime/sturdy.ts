@@ -156,9 +156,32 @@ export function harden<T extends object> (layer: T): T {
   }
 
   try {
-    if (rawCount) t.queryFeatureCount = (q?: any, opts?: any) => tryPlain('count', () => rawCount(q, opts), async why => { const o = oid(); return (await rows(start(q), o ? [o] : [], false, why, opts)).features.length })
+    if (rawCount) {
+      t.queryFeatureCount = (q?: any, opts?: any) => tryPlain('count', () => rawCount(q, opts), async why => {
+        // The list of ids is not cut off at the service's row limit, so it is the cheapest full count.
+        if (rawIds && !weak().has('ids')) { try { const ids = await rawIds(q, opts); if (Array.isArray(ids)) return ids.length } catch (e) { if (isTimeout(e)) throw e; weak().add('ids') } }
+        const o = oid()
+        return (await rows(start(q), o ? [o] : [], false, why, opts)).features.length
+      })
+    }
     if (rawIds) t.queryObjectIds = (q?: any, opts?: any) => tryPlain('ids', () => rawIds(q, opts), async why => { const o = oid(); if (!o) throw why; return (await rows(start(q), [o], false, why, opts)).features.map((f: any) => attrs(f)[o]).filter((v: any) => v !== null && v !== undefined) })
-    t.queryFeatures = (q?: any, opts?: any) => {
+    t.queryFeatures = (q0?: any, opts?: any) => {
+      // A field the layer does not have (a display field left out of the service, say) makes some services
+      // refuse the whole request. Such names are taken out of what is asked for and sorted on.
+      let q = q0
+      try {
+        const have = new Set<string>((Array.from(t.fields || []) as any[]).map(f => String(f.name)))
+        if (q && have.size) {
+          const real = (n: any): boolean => n === '*' || have.has(String(n).trim().replace(/\s+(?:ASC|DESC)$/i, ''))
+          const badOut = Array.isArray(q.outFields) && q.outFields.some((n: any) => !real(n))
+          const badSort = Array.isArray(q.orderByFields) && !(Array.isArray(q.outStatistics) && q.outStatistics.length) && q.orderByFields.some((n: any) => !real(n))
+          if (badOut || badSort) {
+            q = copy(q0)
+            if (badOut) { const kept = q0.outFields.filter(real); q.outFields = kept.length ? kept : (oid() ? [oid()] : ['*']) }
+            if (badSort) q.orderByFields = q0.orderByFields.filter(real)
+          }
+        }
+      } catch (e) { q = q0 }
       const hasStats = Array.isArray(q?.outStatistics) && q.outStatistics.length > 0
       const pages = !hasStats && q && (q.num != null || q.start != null || (Array.isArray(q.orderByFields) && q.orderByFields.length > 0) || q.returnDistinctValues)
       if (!hasStats && !pages) return rawFeatures(q, opts)
