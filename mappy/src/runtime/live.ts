@@ -856,6 +856,10 @@ export class LiveMap {
       if (matched.length < want.length && matched.every(w => AREA_NOUN.test(w)) && want.some(w => !matched.includes(w) && !AREA_NOUN.test(w) && w.length > 2)) continue
       // "Zoning" is not a flood zone, fire zone or school zone: a title with another domain's word is not the zoning layer.
       if (want.every(w => /^zon/.test(w)) && !have.includes('zoning') && /\b(?:flood|fema|fire|school|evacuation|snow|hazard|overlay|watershed|utility|sewer|water|parking|speed|time|climate|hardiness)\b/.test(flat(e.title))) continue
+      // One word of two is not the thing asked for ("police station" is not Fire Station 1).
+      if (want.length === 2 && hit === 1 && !forms(want[0]).length && !forms(want[1]).length && want.every(w => w.length > 3) && have.length >= 2 && !AREA_NOUN.test(want.find(w => !have.includes(w)) || '')) continue
+      // "Police station" is not "Station 1" when another layer is the police one ("Law Facilities").
+      if (hit < want.length && want.some(w => !have.includes(w) && !forms(w).some(f => have.includes(f)) && forms(w).length > 0 && all.some(o => o !== e && words(o.title).some(x => x === w || forms(w).includes(x))))) continue
       const s = hit / want.length + hit / Math.max(have.length, 1) * 0.5 - (e.isGroup && !(hit === want.length && hit === have.length) ? 0.3 : 0) + near(e) * 0.05
       if (s > score) { pick = e; score = s }
     }

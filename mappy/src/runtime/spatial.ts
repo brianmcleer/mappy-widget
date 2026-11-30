@@ -79,7 +79,12 @@ async function pool<T> (items: T[], size: number, work: (item: T, index: number)
  */
 export function labelField (t: any): string {
   const fields = Array.from(t?.fields || []) as any[]
-  if (t?.displayField && fields.some(f => f.name === t.displayField)) return String(t.displayField)
+  const text0 = fields.filter(f => /string/i.test(String(f.type || '')))
+  const named = text0.find(f => /\bname\b/i.test(`${f.alias || ''} ${String(f.name).replace(/_/g, ' ')}`) && !/\b(?:user|street|file|field|last|first)\b/i.test(`${f.alias || ''} ${String(f.name).replace(/_/g, ' ')}`))
+  const shown = t?.displayField ? fields.find(f => f.name === t.displayField) : null
+  // A display field that is a street number, an id or a kind, in a layer that also has a Name: the name is the label.
+  if (shown && named && shown !== named && (!/string/i.test(String(shown.type || '')) || /\b(?:number|num|no|id|code|type|status|class|category)\b/i.test(`${shown.alias || ''} ${String(shown.name).replace(/_/g, ' ')}`))) return String(named.name)
+  if (shown) return String(t.displayField)
   const text = fields.filter(f => /string/i.test(String(f.type || '')) && !/global|guid/i.test(f.name) && !/\b(?:url|link|website|photo|picture|image)\b/i.test(`${f.name} ${f.alias || ''}`))
   const pick = text.find(f => /name|label|title/i.test(f.name)) || text.find(f => /\bname\b/i.test(String(f.alias || ''))) || text[0]
   return pick ? String(pick.name) : ''

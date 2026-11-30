@@ -146,6 +146,7 @@ function knownValues (layer: AskLayer, f: QueryField): Array<{ label: string, st
 const PLACE_KIN: string[][] = [
   ['hotel', 'motel', 'inn', 'lodging', 'accommodation'],
   ['charger', 'charging'],
+  ['police', 'law', 'sheriff'],
   ['restaurant', 'diner', 'cafe', 'eatery', 'dining', 'eating', 'eat', 'food'],
   ['bar', 'pub', 'tavern', 'brewery', 'drinking'],
   ['grocery', 'grocer', 'supermarket', 'groceries'],
@@ -614,10 +615,14 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   let field: QueryField | null = null
   const takeField = (want?: 'number' | 'text' | 'date'): QueryField | null => {
     for (let i = 0; i < left.length; i++) { const f = tagOf(left[i]); if (f && fields.includes(f) && (!want || (want === 'number' ? numericField(f) : want === 'text' ? isText(f) : true))) { left.splice(i, 1); return f } }
-    for (let n = Math.min(3, left.length); n >= 1; n--) {
-      for (let i = 0; i + n <= left.length; i++) {
-        const f = fieldFor(left.slice(i, i + n).join(' '), fields, want)
-        if (f && !clauses.some(c => c.field === f && n === 1 && !want)) { left.splice(i, n); return f }
+    // A word that is part of the layer's own name ("lot" in a parking lots layer) is tried last: "which lot has the most spaces" is about spaces.
+    for (const own of [false, true]) {
+      for (let n = Math.min(3, left.length); n >= 1; n--) {
+        for (let i = 0; i + n <= left.length; i++) {
+          if (!own && n === 1 && ownWords.has(stem(left[i]))) continue
+          const f = fieldFor(left.slice(i, i + n).join(' '), fields, want)
+          if (f && !clauses.some(c => c.field === f && n === 1 && !want)) { left.splice(i, n); return f }
+        }
       }
     }
     return null
@@ -646,7 +651,7 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
     if (!field) { field = fieldFor('size', fields, 'number'); if (!field || !/size|area|acre|big|large/.test(input.toLowerCase())) return null }
     kind = groupField ? 'group' : 'stat'
   } else if (common) { const f = groupField || takeField() || (hit ? fields.find(x => x.name === L.displayField) || null : null); if (!f) return null; groupField = f; kind = 'group'; order = common; limit = limit || 5 } else if (countDistinct) { field = takeField(); if (!field) return null; kind = 'distinct' } else if (groupField) kind = 'group'
-  else if (counting && !groupField && (field = takeField('number')) && !/year|\byr\b/i.test(`${field.name} ${field.alias || ''}`) && !(field.alias || field.name).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).every(w => ownWords.has(stem(w))) && !(field as any).domain?.codedValues?.length && !/\?\s*$/.test(field.alias || '') && !/\b(?:id|code|number|num|no|key|zip|phone)\b/i.test(`${field.name.replace(/_/g, ' ')} ${field.alias || ''}`)) { stat = 'sum'; kind = 'stat' }
+  else if (counting && !groupField && (field = takeField('number')) && !/year|\byr\b/i.test(`${field.name} ${field.alias || ''}`) && !(field.alias || field.name).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).every(w => ownWords.has(stem(w))) && !(field as any).domain?.codedValues?.length && !/\?\s*$/.test(field.alias || '') && !/\b(?:id|code|number|num|no|key|zip|phone|status|type|class|flag)\b/i.test(`${field.name.replace(/_/g, ' ')} ${field.alias || ''}`.replace(/\bnumber of\b/i, '')) ) { stat = 'sum'; kind = 'stat' }
   else if ((kindAsk || kindTail || topKind) && !counting) {
     field = takeField('text') || kindField(fields, L, kindTail)
     if (!field) return null

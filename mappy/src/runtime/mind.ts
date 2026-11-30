@@ -1010,11 +1010,75 @@ export class Mind {
       }
       if (this.lastAsk !== keep.ask) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
     }
+    // A group, or one set inside it: "crimes", "crimes in the past month" (Recent Crimes > Past Month).
+    const groupScope = (words: string): { group: LayerEntry, label: string, kids: LayerEntry[] } | null => {
+      const w = words.trim().replace(/^the\s+/i, '')
+      let g = this.groupNamed(w); let label = g?.title || ''
+      if (!g) {
+        const m = w.match(/^(.+?)\s+(?:in|from|for|over|during|within|of)\s+(?:the\s+)?(.+)$/i)
+        const g0 = m ? this.groupNamed(m[1]) : null
+        const sub = g0 ? live.entries().find(x => x.isGroup && x.ancestors.includes(live.target(g0)) && flat(x.title) === flat(m![2])) : null
+        if (g0 && sub) { g = sub; label = `${g0.title}, ${sub.title}` }
+      }
+      if (!g) return null
+      const kids = entries.filter(e => !e.isTable && e.ancestors.includes(live.target(g!)) && live.canAsk(e))
+      return kids.length >= 2 && kids.length <= 40 ? { group: g, label, kids } : null
+    }
+    const countAll = async (kids: LayerEntry[]): Promise<number[]> => Promise.all(kids.map(async k => { try { const t: any = live.target(k); const q: any = t.createQuery ? t.createQuery() : { where: '1=1' }; return Number(await t.queryFeatureCount(q)) } catch (err) { return NaN } }))
+    if (!only) {
+      const t0 = raw.trim().replace(/[?.!]+$/, '')
+      // "What kind of crimes", "most common crime in the past year": the layers of the group are the kinds.
+      const kindsOf = t0.match(/^(?:what|which) (?:kinds?|types?|sorts?) of (.{3,60}?)(?: are there| do (?:we|you) have| happen(?:ed)?)?$/i) || t0.match(/^(?:what(?:'s|s| is| are) the |which is the |the )?(?:most common|commonest|most frequent|top|biggest kind of) (.{3,60})$/i)
+      const scope = kindsOf ? groupScope(kindsOf[1]) : null
+      if (scope) {
+        const counts = await countAll(scope.kids)
+        // Sets that repeat the same layers (past year, past month) are not kinds of each other: one set at a time.
+        const repeats = new Set(scope.kids.map(k => flat(k.title))).size < scope.kids.length
+        if (!repeats && counts.some(n => Number.isFinite(n))) {
+          const rows = scope.kids.map((k, i) => ({ k, n: counts[i] })).filter(r => Number.isFinite(r.n)).sort((a, b) => b.n - a.n)
+          this.lastLayer = rows[0].k.path
+          return {
+            text: `In **${scope.label}**, **${rows[0].k.title}** has the most: ${rows[0].n.toLocaleString()}.${rows.length > 1 ? ` Then ${rows.slice(1, 3).map(r => `${r.k.title} (${r.n.toLocaleString()})`).join(' and ')}.` : ''} ${rows.length} kinds in all.`,
+            mood: 'talk', sources: [{ title: scope.group.title, detail: `Live layer queries · ${new Date().toLocaleTimeString()}` }],
+            table: { columns: [scope.label, 'Count'], rows: rows.map(r => [r.k.title, r.n.toLocaleString()]) }
+          }
+        }
+        if (repeats) { const sets = Array.from(new Set(scope.kids.map(k => k.parentTitle || ''))).filter(Boolean); return { text: `**${scope.group.title}** holds ${sets.length} sets: ${sets.join(', ')}. Say which one, like “${kindsOf![0].toLowerCase()} in the ${sets[0].toLowerCase()}”.`, mood: 'think', suggest: sets.slice(0, 3).map(x => `${t0} in the ${x.toLowerCase()}`) } }
+      }
+      // "Parking meters by duration": a group whose layers share the field, counted across all of them.
+      const byField = t0.match(/^(?:how many |count (?:the |of )?|number of |show |list )?(?:the\s+)?(.{3,50}?)\s+(?:by|per|grouped by|broken down by)\s+(?:their |the )?(.{2,30})$/i)
+      const scope2 = byField ? groupScope(byField[1]) : null
+      if (scope2) {
+        const picks = scope2.kids.map(k => ({ k, f: fieldFor(byField![2], schemaOf(live, k).fields) })).filter(x => x.f && /^[a-z_][a-z0-9_.]*$/i.test(x.f.name))
+        if (picks.length >= Math.ceil(scope2.kids.length / 2)) {
+          const tally = new Map<string, number>()
+          await Promise.all(picks.map(async ({ k, f }) => {
+            try {
+              const t: any = live.target(k); const q: any = t.createQuery ? t.createQuery() : { where: '1=1' }
+              q.outStatistics = [{ statisticType: 'count', onStatisticField: t.objectIdField || f!.name, outStatisticFieldName: 'mappy_count' }]; q.groupByFieldsForStatistics = [f!.name]
+              const res: any = await withTimeout(t.queryFeatures(q), 12000)
+              for (const x of Array.from(res?.features || []) as any[]) { const v = x.attributes?.[f!.name]; const label = v == null || v === '' ? '(none)' : String(sayValue(f!, v)); tally.set(label, (tally.get(label) || 0) + Number(x.attributes?.mappy_count || 0)) }
+            } catch (err) { }
+          }))
+          const rows = Array.from(tally, ([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n)
+          if (rows.length) {
+            const label = fieldLabel(picks[0].f!)
+            this.lastLayer = scope2.group.path
+            return {
+              text: (rows[0].label === '(none)' && rows.length > 1 ? `Across **${scope2.label}** (${picks.length} layers), **${rows[0].n.toLocaleString()}** have no ${label}. Of the rest, **${rows[1].label}** is the most common: ${rows[1].n.toLocaleString()}.${rows.length > 2 ? ` Then ${rows.slice(2, 4).map(r => `${r.label} (${r.n.toLocaleString()})`).join(' and ')}.` : ''}` : `Across **${scope2.label}** (${picks.length} layers), **${rows[0].label}** is the most common ${label}: ${rows[0].n.toLocaleString()}.${rows.length > 1 ? ` Then ${rows.slice(1, 3).map(r => `${r.label} (${r.n.toLocaleString()})`).join(' and ')}.` : ''}`) + `${rows.length > 25 ? ` Showing 25 of ${rows.length}.` : ''}`,
+              mood: 'talk', sources: [{ title: scope2.group.title, detail: `Live layer queries · ${new Date().toLocaleTimeString()}` }],
+              table: { columns: [label, 'Count'], rows: rows.slice(0, 25).map(r => [r.label, r.n.toLocaleString()]) }
+            }
+          }
+        }
+      }
+    }
     // "How many vacant parcels" when Vacant Parcels is a group (Residential, Commercial, Agricultural): each layer counted, and the total.
     const groupAsk = only ? null : raw.trim().match(/^(?:(?:what(?:'s|s| is)|which is|show(?: me)?|find)\s+(?:the\s+)?(?=biggest|largest|smallest))?(?:(how many|count(?: the| of| up)?|number of|total number of|list(?: the| all| all the)?|biggest|largest|smallest)\s+)(?:the\s+)?(.{3,50}?)(?:\s+(?:are there|are in (?:the |this )?(?:map|city|town|county)|do (?:we|you) have|exist))?[?.!]*$/i)
     if (groupAsk) {
-      const group = this.groupNamed(groupAsk[2])
-      const kids = group ? entries.filter(e => !e.isTable && e.ancestors.includes(live.target(group)) && live.canAsk(e)) : []
+      const scoped = groupScope(groupAsk[2])
+      const group = scoped?.group || null
+      const kids = scoped?.kids || []
       if (group && kids.length >= 2 && kids.length <= 30) {
         const names = kids.map(k => k.title)
         const lastWord = flat(group.title).split(' ').pop() || ''
@@ -1049,7 +1113,7 @@ export class Mind {
               }
             }
             return {
-              text: `There are **${total.toLocaleString()}** ${group.title.toLowerCase()} across ${good.length} layers.${missed ? ` ${missed} layer${missed === 1 ? '' : 's'} did not answer, so the real number may be higher.` : ''}`,
+              text: `There are **${total.toLocaleString()}** ${(scoped?.label || group.title).toLowerCase()} across ${good.length} layers.${missed ? ` ${missed} layer${missed === 1 ? '' : 's'} did not answer, so the real number may be higher.` : ''}`,
               mood: 'acknowledge', sources: [{ title: group.title, detail: `Live layer queries · ${new Date().toLocaleTimeString()}` }],
               table: { columns: [group.title, 'Count'], rows: kids.map((k, i) => [k.title, Number.isFinite(counts[i]) ? counts[i].toLocaleString() : 'no answer']) },
               suggest: [`How many ${one}?`]
@@ -2112,7 +2176,8 @@ export class Mind {
   private async answerNearFromMap (pq: PlaceQuestion, spotLabel: string, q: string): Promise<Reply | null> {
     const live = this.ctx.live
     if (!live.view || !pq.thing) return null
-    let e = live.matchTitle(pq.thing) || this.resolveLayer(pq.thing, true)
+    let e = live.matchTitle(pq.thing)
+    const loose = e ? null : this.resolveLayer(pq.thing, true)
     // "Closest library": not a layer, but a kind of thing in one (a facilities layer whose Type says Library).
     let only = ''; let called = ''
     if ((!e || e.isGroup || e.isTable) && this.ctx.featureSearch) {
@@ -2124,6 +2189,8 @@ export class Mind {
       if (this.lastAsk !== keep.ask) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
       if (found && hit && !hit.isTable) { e = hit; only = askWhere(found.ask); called = pq.thing.replace(/\b[a-z]/g, c => c.toUpperCase()) }
     }
+    // A loose match stands only when it carries the words asked for ("police station" is not "Station 1").
+    if (!e && loose) { const have = flat(loose.path).split(' ').map(w => w.replace(/s$/, '')); const want = flat(pq.thing).split(' ').filter(w => w.length > 3).map(w => w.replace(/s$/, '')); if (want.every(w => have.includes(w))) e = loose }
     if (!e || e.isGroup || e.isTable) return null
     if (!live.canAsk(e)) return this.offReply(e)
     if (!pq.place && !pq.here) {
@@ -2160,16 +2227,27 @@ export class Mind {
       return { text: `**${e.title}** could not be searched by distance (${err instanceof Error ? err.message : 'query failed'}).`, mood: 'alert' }
     }
     const info = live.info(e)
+    let altKey: string | null = null
     const name = (g: any): string => {
       const a = g.attributes || {}
-      const display = (live.target(e)?.displayField && a[live.target(e).displayField]) || a.NAME || a.Name || a.FACILITYID || a.FacilityID || a.ASSETID || a.ADDRESS || a.SITUS || a[Object.keys(a).find(k => (/name/i.test(k) || /id$/i.test(k)) && a[k] != null && !/objectid|globalid/i.test(k)) || ''] || (labelField(live.target(e)) ? a[labelField(live.target(e))] : null)
+      if (altKey && a[altKey] != null && String(a[altKey]).trim()) return String(a[altKey]).trim()
+      const lf = labelField(live.target(e))
+      const display = (lf && a[lf]) || (live.target(e)?.displayField && a[live.target(e).displayField]) || a.NAME || a.Name || a.FACILITYID || a.FacilityID || a.ASSETID || a.ADDRESS || a.SITUS || a[Object.keys(a).find(k => (/name/i.test(k) || /id$/i.test(k)) && a[k] != null && !/objectid|globalid/i.test(k)) || ''] || (labelField(live.target(e)) ? a[labelField(live.target(e))] : null)
       return display != null && display !== '' ? String(display) : `${e.title.replace(/s$/i, '')} ${a[live.target(e)?.objectIdField] ?? ''}`.trim()
+    }
+    // Every one called the same (each robbery is "Robbery"): told apart by address instead.
+    const named0 = name
+    const sameNames = (list: any[]): string | null => {
+      if (list.length < 2 || new Set(list.map(r => named0(r.graphic))).size > 1) return null
+      const keys = Object.keys(list[0].graphic?.attributes || {})
+      return keys.find(k => /address|location|situs/i.test(k) && new Set(list.map(r => String(r.graphic.attributes?.[k] ?? ''))).size > 1 && list.every(r => String(r.graphic.attributes?.[k] ?? '').trim())) || null
     }
     const ft = (n: number): string => n < 1 ? 'right there' : n < 5280 ? `${Math.round(n).toLocaleString()} ft` : `${(n / 5280).toFixed(1)} mi`
     const where = spot.label || (pq.here ? 'the middle of the map' : niceAddress(pq.place || ''))
     if (!rows.length) {
       return { text: within ? `No **${e.title}** within ${ft(pq.feet || 500)} of ${where}.` : `No **${e.title}** within 5 miles of ${where}.`, mood: 'talk', suggest: within ? [q.replace(/\d[\d,]*\s*(?:feet|ft|foot|miles?|mi)/i, m => /mi/i.test(m) ? '5 miles' : `${Math.min(26400, (pq.feet || 500) * 4).toLocaleString()} ft`)] : [] }
     }
+    altKey = sameNames(rows)
     const results = rows.map(r => ({ entry: e, graphic: r.graphic, label: name(r.graphic), detail: ft(r.feet) + ' away' }))
     this.lastResults = results
     try { await live.showPlaces(origin, rows.map(r => r.latLon), { line: !within && rows.length > 0 }) } catch (err) { }
