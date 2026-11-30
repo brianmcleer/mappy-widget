@@ -842,9 +842,19 @@ export class Mind {
           const counts = await Promise.all(kids.map(async k => { try { const t: any = live.target(k); const q: any = t.createQuery ? t.createQuery() : { where: '1=1' }; return Number(await t.queryFeatureCount(q)) } catch (err) { return NaN } }))
           const good = counts.filter(n => Number.isFinite(n))
           if (good.length) {
-            const total = good.reduce((a, b) => a + b, 0)
+            let total = good.reduce((a, b) => a + b, 0)
             const missed = counts.length - good.length
             this.lastLayer = group.path
+            // A layer named "All ..." already holds what the others split up: its count is the total, not the sum.
+            const allAt = kids.findIndex(k => /^all\b/i.test(k.title.trim()))
+            if (allAt >= 0 && Number.isFinite(counts[allAt])) {
+              total = counts[allAt]
+              return {
+                text: `There are **${total.toLocaleString()}** ${group.title.toLowerCase()}, counted from the layer **${kids[allAt].title}**. The other ${kids.length - 1} layers in the group are parts of it.`,
+                mood: 'acknowledge', sources: [{ title: kids[allAt].title, detail: `Live layer queries · ${new Date().toLocaleTimeString()}` }],
+                table: { columns: [group.title, 'Count'], rows: kids.map((k, i) => [k.title, Number.isFinite(counts[i]) ? counts[i].toLocaleString() : 'no answer']) }
+              }
+            }
             // Groups inside the group that hold the same layers (crimes of the past year, six months, month) overlap:
             // one total per inner group, never all of them added together.
             const parents = Array.from(new Set(kids.map(k => k.parentTitle || '')))
