@@ -3100,6 +3100,15 @@ export class Mind {
       const g = popup?.selectedFeature?.geometry
       const at = popup?.visible ? (popup?.location || (g && (g.type === 'point' ? g : g.extent?.center))) : null
       const ll = at ? this.toLatLon(at) : null
+      // The popup is the area he opened to answer about a place (a district around an address): the place is still the address,
+      // not the middle of the district.
+      // Or the pin he dropped on that very place.
+      if (ll && this.lastPlace && Date.now() - this.lastPlace.at < 10 * 60000 && Math.abs(ll[0] - this.lastPlace.lat) < 0.0005 && Math.abs(ll[1] - this.lastPlace.lon) < 0.0005) return { label: this.lastPlace.label, lat: this.lastPlace.lat, lon: this.lastPlace.lon }
+      if (ll && g && g.type !== 'point' && g.extent && this.lastPlace && Date.now() - this.lastPlace.at < 10 * 60000) {
+        const sr = g.extent.spatialReference || g.spatialReference
+        const a = this.toLatLon({ x: g.extent.xmin, y: g.extent.ymin, spatialReference: sr }); const b = this.toLatLon({ x: g.extent.xmax, y: g.extent.ymax, spatialReference: sr })
+        if (a && b && this.lastPlace.lat >= Math.min(a[0], b[0]) && this.lastPlace.lat <= Math.max(a[0], b[0]) && this.lastPlace.lon >= Math.min(a[1], b[1]) && this.lastPlace.lon <= Math.max(a[1], b[1])) return { label: this.lastPlace.label, lat: this.lastPlace.lat, lon: this.lastPlace.lon }
+      }
       if (ll) return { label: stripTags(String(popup?.selectedFeature?.attributes?.Match_addr || popup?.title || '')).slice(0, 80) || 'that spot', lat: ll[0], lon: ll[1], popup: true }
     } catch (e) { }
     // A Search widget result: the marker it drops on the map (Esri's Search adds its result

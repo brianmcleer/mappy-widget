@@ -329,6 +329,17 @@ test('a group by year range and by set, kinds across a group, and yes or no abou
   assert.match(r.text, /^The zip code for 100 Main St is \*\*81001\*\*\./)
 })
 
+test('on a map in a local coordinate system, a bare x and y is projected as well as a real point', () => {
+  const P = require('../src/runtime/project.ts')
+  const sr = { wkid: 32612 }
+  // The engine only takes real geometry objects, as the Maps SDK's does.
+  P.setProjectionOperator({ execute: g => { if (typeof g.clone !== 'function') throw new Error('not a geometry'); return { latitude: g.y / 100000, longitude: g.x / -10000 } } })
+  const real = { type: 'point', x: 714504, y: 4335528, spatialReference: sr, clone () { return { ...this } } }
+  assert.deepEqual(P.toLatLon(real), [43.35528, -71.4504])
+  assert.deepEqual(P.toLatLon({ x: 714504, y: 4335528, spatialReference: sr }), [43.35528, -71.4504], 'a corner of an extent, a vertex of a shape')
+  P.setProjectionOperator(null)
+})
+
 test('notes for a widget\'s maintainer are not help for the person using it', () => {
   assert.equal(T.developerNote('Measurement (moved to components in 2.3.0)', 'x'), true)
   assert.equal(T.developerNote('Notes', 'The DistanceMeasurement2D and AreaMeasurement2D widget classes were deprecated in Maps SDK 5.0. Since 2.3.0 the measure rows use components.'), true)
