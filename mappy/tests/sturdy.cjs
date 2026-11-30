@@ -84,6 +84,26 @@ test('when even the rows are cut short or refused, the first refusal is what is 
   await assert.rejects(slow.queryFeatureCount({ where: '1=1' }), /Timed out/, 'a slow answer is not a refusal')
 })
 
+test('a layer bigger than one answer is read a page at a time', async () => {
+  // 25 rows, 10 to an answer; totals are refused but plain pages are served.
+  const BIG = Array.from({ length: 25 }, (_, i) => ({ OBJECTID: i + 1, Owner: i % 3 ? 'City' : 'County' }))
+  const log = []
+  const t = S.harden({
+    objectIdField: 'OBJECTID', fields: [{ name: 'OBJECTID', type: 'oid' }], createQuery () { return { where: '1=1' } },
+    async queryFeatureCount () { throw new Error('Unable to complete operation.') },
+    async queryFeatures (q) {
+      if (q.outStatistics && q.outStatistics.length) throw new Error('Unable to complete operation.')
+      const from = q.start || 0; log.push(from)
+      const part = BIG.slice(from, from + 10)
+      return { features: part.map(r => ({ attributes: { ...r } })), exceededTransferLimit: from + 10 < BIG.length }
+    }
+  })
+  const r = await t.queryFeatures({ where: '1=1', outStatistics: [{ statisticType: 'count', onStatisticField: 'OBJECTID', outStatisticFieldName: 'n' }], groupByFieldsForStatistics: ['Owner'], orderByFields: ['n DESC'] })
+  assert.deepEqual(r.features.map(f => f.attributes), [{ Owner: 'City', n: 16 }, { Owner: 'County', n: 9 }])
+  assert.deepEqual(log, [0, 10, 20])
+  assert.equal(await t.queryFeatureCount({ where: '1=1' }), 25)
+})
+
 test('small pieces: statistics and sorting', () => {
   assert.equal(S.statOf('sum', [1, '2', null, 'x']), 3)
   assert.equal(S.statOf('min', ['b', 'a']), 'a')

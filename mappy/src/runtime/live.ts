@@ -702,7 +702,8 @@ export class LiveMap {
    * Feature search across the layers Mappy can see (visible in the layer list), with LIKE on
    * their best string fields. A group as the scope searches the visible layers inside it.
    */
-  async search (term: string, opts: { scope?: LayerEntry | null, hints?: Map<string, LayerHint>, max: number }): Promise<FeatureResult[]> {
+  /** `off`: look in the layers that are not drawing instead (their records are the same either way), the ones named like the words first. */
+  async search (term: string, opts: { scope?: LayerEntry | null, hints?: Map<string, LayerHint>, max: number, off?: boolean }): Promise<FeatureResult[]> {
     const view = this.view
     if (!view) return []
     const all = this.entries()
@@ -711,7 +712,7 @@ export class LiveMap {
       const st = this.target(opts.scope)
       entries = opts.scope.isGroup ? all.filter(x => !x.isGroup && x.ancestors.includes(st)) : [opts.scope]
     } else entries = all.filter(e => !e.isTable && !e.isGroup)
-    entries = entries.filter(e => this.canSee(e))
+    entries = entries.filter(e => opts.off ? !this.canSee(e) && this.canAsk(e) : this.canSee(e))
     let words = term
     if (!opts.scope) {
       const tt = tokenize(term)
@@ -724,7 +725,8 @@ export class LiveMap {
     }
     const needle = words.toUpperCase().replace(/'/g, "''").trim()
     if (needle.length < 2 && !/^\d$/.test(needle)) return []
-    entries = entries.sort((a, b) => Number(!this.outOfScale(b)) - Number(!this.outOfScale(a))).slice(0, 16)
+    const named = (e: LayerEntry): number => { const tt = tokenize(term); return tokenize(e.title).some(w => tt.includes(w)) ? 1 : 0 }
+    entries = entries.sort((a, b) => opts.off ? named(b) - named(a) : Number(!this.outOfScale(b)) - Number(!this.outOfScale(a))).slice(0, opts.off ? 24 : 16)
     const jobs = entries.map(async (e): Promise<FeatureResult[]> => {
       const t = this.target(e)
       if (!t || typeof t.queryFeatures !== 'function') return []

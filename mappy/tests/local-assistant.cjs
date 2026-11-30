@@ -2037,6 +2037,8 @@ test('a person to ask, privacy in plain words, forget everything and the missed 
   assert.match(decodeURIComponent(person.actions[0].url), /My question: list layers/)
   assert.equal(person.actions[1].url, 'tel:5555550100')
   // Stuck once: no person yet. Stuck twice in a row: the person is offered, and both are remembered.
+  // The fixture's layer answers every search with its two parcels, whatever the words; here nothing is found.
+  live.search = async () => []
   const one = await mind.respond('where is the moon base located')
   assert.equal(one.mood, 'confused'); assert.ok(!(one.actions || []).some(a => /^mailto:/.test(a.url || '')))
   const two = await mind.respond('how tall is the moon base tower')

@@ -204,7 +204,7 @@ const RULES: Rule[] = [
   [new RegExp('^(?:close|hide|dismiss)\\s+' + ART + '(.+?)' + TAIL, 'i'), (m, raw) => ({ name: 'close', target: clean(m[1]), raw })],
   [new RegExp('^(?:zoom|go|take me|fly|navigate|jump|switch|pan|center|centre|move the map|center the map|centre the map|pan the map|zoom the map|zoom in on|zoom in to)\\s+(?:to|into|on|at)\\s+' + ART + '(.+?)' + TAIL, 'i'), (m, raw) => ({ name: 'goto', target: clean(m[1]), raw })],
   [/^(?:show me where|where are|where is|where'?s)\s+(?:the\s+|all(?: the| of the)?\s+)?(.+?)(?:\s+(?:are|is|located|at|on the map))?[?.!]*$|^show me all(?: the| of the)?\s+(.+?)[?.!]*$/i, (m, raw) => ({ name: 'showLayer', target: clean(m[1] || m[2]), raw })],
-  [/^(?:what|which)\s+(.+?)\s+(?:are there|do you have|are on the map|exist|are available)[?.!]*$|^list(?: me)?(?: all)?(?: the)?\s+(.+?)(?:\s+on the map)?[?.!]*$/i, (m, raw) => ({ name: 'listFeatures', target: clean(m[1] || m[2]), raw })],
+  [/^(?:what|which)\s+(.+?)\s+(?:are there|do you have|are on the map|exist|are available)[?.!]*$|^list(?: me)?(?: all)?(?: the)?\s+(.+?)(?:\s+on the map)?[?.!]*$|^(?:show|give|get)(?: me)?\s+(?:a |the )?list of(?: all)?(?: the)?\s+(.+?)[?.!]*$/i, (m, raw) => ({ name: 'listFeatures', target: clean(m[1] || m[2] || m[3]), raw })],
   [new RegExp('^(?:open|launch|start|run|bring up|pull up|show me|show|use|activate)\\s+' + ART + '(.+?)' + TAIL, 'i'), (m, raw) => ({ name: 'open', target: clean(m[1]), raw })],
   [/^(?:how (?:do|can) i|how to|can i|is there a way to|i (?:want|need) to|help me)\s+(.+?)[?.!]*$/i, (m, raw) => ({ name: 'howto', target: clean(m[1]), raw })]
 ]

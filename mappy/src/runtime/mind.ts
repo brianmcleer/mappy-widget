@@ -823,7 +823,10 @@ export class Mind {
       if (actions.length) reply.actions = actions.slice(0, 4)
       return reply
     } catch (error) {
-      return { text: error instanceof Error ? error.message : `**${entry.title}** did not answer. Try again in a moment.`, mood: 'confused' }
+      // The service's own words ("400 Unable to complete operation") tell a person nothing: say what happened.
+      const said = error instanceof Error ? error.message : String((error as any)?.message || '')
+      const refused = !said || /unable to complete|^\s*\d{3}\b|pagination|request:server|failed to execute|invalid (?:or missing )?(?:input|query)/i.test(said)
+      return { text: refused ? `**${entry.title}** would not answer that: its service refused the request. A simpler question may work (a count, or a list), or try again in a moment.` : said, mood: 'confused' }
     }
   }
 
@@ -4211,7 +4214,16 @@ export class Mind {
     }
     // Asked about an off layer: say so instead of guessing.
     const off = live.ready ? this.resolveLayer(q, true) : null
-    if (off && !live.isVisible(off) && tokenize(q).length <= 4) return this.offReply(off)
+    if (off && !live.isVisible(off) && tokenize(q).length <= 4) {
+      let n: number | null = null
+      try { n = off.isGroup || !live.canAsk(off) ? null : await live.count(off, false) } catch (e) { n = null }
+      const hb = live.hiddenBy(off)
+      return {
+        text: `**${off.title}** is a ${off.isGroup ? 'group of layers' : 'layer'} in this map${n != null ? ` with ${n.toLocaleString()} record${n === 1 ? '' : 's'}` : ''}. It is off right now${hb ? ` (its group "${hb}" is off)` : ''}.`,
+        mood: 'talk',
+        actions: [{ type: 'layerOn', id: off.key, label: `Turn on ${off.title}` }, ...(off.isGroup ? [] : [{ type: 'ask' as const, q: `what's in ${off.title}`, label: "What's in it?" }])]
+      }
+    }
     return r
   }
 
@@ -4625,11 +4637,18 @@ export class Mind {
     const live = this.ctx.live
     if (!live.ready || !this.ctx.featureSearch) return null
     let e: LayerEntry | null = null
-    try { e = this.resolveLayer(target, true) } catch (err) { return null }
-    if (!e || e.isGroup) return null
-    const f = flat(target).replace(/\b(?:layer|layers|all|the)\b/g, ' ').trim()
-    if (!(flat(e.title) === f || flat(e.title).replace(/s$/, '') === f.replace(/s$/, ''))) return null
-    if (!live.canAsk(e)) return this.offReply(e)
+    try { e = this.resolveLayer(target, true) } catch (err) { e = null }
+    const f = flat(target).replace(/\b(?:layer|layers|all|the)\b/g, ' ').replace(/\s+/g, ' ').trim()
+    const exact = (x: LayerEntry | null): boolean => !!x && !x.isGroup && (flat(x.title) === f || flat(x.title).replace(/s$/, '') === f.replace(/s$/, ''))
+    if (!exact(e)) {
+      // "Council districts" for City Council Districts: the layer the words name, when they name nothing else.
+      const leaves = live.entries().filter(x => !x.isGroup && live.canAsk(x))
+      const hit = mentionedLayer(f, leaves.map(x => schemaOf(live, x)))
+      const rest = hit ? ` ${f} `.replace(` ${` ${f} `.slice(hit.start, hit.end).trim()} `, ' ').trim() : f
+      e = hit && !hit.words && !rest ? leaves.find(x => x.key === hit.layer.key) || null : null
+      if (!e) return null
+    }
+    if (!e || !live.canAsk(e)) return e ? this.offReply(e) : null
     try {
       const reply = await analyzeLayer(live, e, { kind: 'browse', layer: e.key, inView: false, limit: Math.max(10, this.ctx.maxResults) }, Math.max(10, this.ctx.maxResults))
       const t = live.target(e)
@@ -4638,7 +4657,7 @@ export class Mind {
       const col = reply.table?.columns.findIndex(c => c && nameField && flat(c) === flat(fieldLabel({ name: nameField, alias: (Array.from(t?.fields || []) as any[]).find(x => x.name === nameField)?.alias }))) ?? -1
       const names = col >= 0 ? rows.map(r => r[col]).filter(Boolean) : []
       if (names.length) {
-        return { text: `**${e.title}** (first ${names.length}):\n${names.map(n => `- ${n}`).join('\n')}${reply.page?.hasNext ? '\n...and more.' : ''}`, mood: 'talk', sources: reply.sources, actions: [{ type: 'ask', q: `count ${e.key}`, label: 'How many in all?' }, ...(this.ctx.openInTable ? [this.tableAction(e, {})] : [{ type: 'ask' as const, q: `show table ${e.key}`, label: 'Browse rows' }])] }
+        return { text: `**${e.title}** (${reply.page?.hasNext ? `first ${names.length}` : names.length}):\n${names.map(n => `- ${n}`).join('\n')}${reply.page?.hasNext ? '\n...and more.' : ''}`, mood: 'talk', sources: reply.sources, actions: [{ type: 'ask', q: `count ${e.key}`, label: 'How many in all?' }, ...(this.ctx.openInTable ? [this.tableAction(e, {})] : [{ type: 'ask' as const, q: `show table ${e.key}`, label: 'Browse rows' }])] }
       }
       return reply
     } catch (err) { return null }
@@ -4728,11 +4747,23 @@ export class Mind {
     if (!this.ctx.featureSearch || !live.ready) return this.ask(term, raw)
     const scopeEntry = scope ? this.resolveLayer(scope) : null
     if (scope && !scopeEntry) return { text: `I don't see a layer called "${scope}" in ${this.listName}.`, mood: 'confused' }
-    if (scopeEntry && !scopeEntry.isGroup && !live.canSee(scopeEntry)) return this.offReply(scopeEntry)
     const results = await live.search(term, { scope: scopeEntry, hints: this.ctx.hints, max: this.ctx.maxResults })
     if (results.length) return this.featureReply(term, results)
-    const off = live.offMatches(term)
-    if (off.length) return { ...this.offReply(off[0]), text: `No match in the layers that are on. **${off[0].title}** might have it, but it isn't drawing, so I can't look inside it.` }
+    // Nothing in what is drawing: the layers that are off hold the same records, so he looks there too
+    // and turns on the one that had it.
+    let more: any[] = []
+    try { more = await live.search(term, { scope: scopeEntry, hints: this.ctx.hints, max: this.ctx.maxResults, off: true }) } catch (e) { more = [] }
+    if (more.length) {
+      const e: LayerEntry = more[0].entry
+      const kept = more.filter(r => r.entry === e)
+      const before = live.snapshot()
+      live.setVisible(e, true)
+      const undo = live.remember(before, `turn on ${e.title}`)
+      const reply = this.featureReply(term, kept)
+      reply.text += ` Found in **${e.title}**, which was off, so I turned it on.`
+      if (undo) reply.actions = [...(reply.actions || []), { type: 'ask', q: 'undo', label: 'Undo' }]
+      return reply
+    }
     if (!scope && this.ctx.geocoders?.length && /^(?:find|locate|where|search|look up)\b/i.test(raw)) return this.locateAddress(term)
     const k = answerQuestion(this.ctx.index, term)
     if (k.mood === 'talk') return { ...k, text: `No features match "${term}" in the layers that are on. ${k.text}` }

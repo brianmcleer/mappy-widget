@@ -7,6 +7,9 @@
   remembered so the refused request is not sent again. Nothing changes for layers that answer.
 */
 
+/** How many pages of plain rows are read for one answer before giving up (a page is the service's own limit, often 1,000 or 2,000). */
+const MAX_PAGES = 30
+
 const DONE = new WeakSet<object>()
 /** What each layer has refused: 'count' | 'ids' | 'stats' | 'page'. */
 const WEAK = new WeakMap<object, Set<string>>()
@@ -120,8 +123,25 @@ export function harden<T extends object> (layer: T): T {
   const rows = async (q: any, fields: string[], geometry: boolean, why: any, opts?: any): Promise<any> => {
     let res: any
     try { res = await rawFeatures(plain(q, fields, geometry), opts) } catch (e) { throw why }
-    if (!res || !Array.isArray(res.features) || res.exceededTransferLimit) throw why
-    return res
+    if (!res || !Array.isArray(res.features)) throw why
+    if (!res.exceededTransferLimit) return res
+    // More rows than one answer holds: the rest is read a page at a time, when the service pages
+    // and the layer is not enormous. Shapes for a whole big layer are too much to carry.
+    const size = res.features.length
+    if (geometry || !size) throw why
+    const all: any[] = res.features.slice()
+    for (let page = 1; page < MAX_PAGES; page++) {
+      const p = plain(q, fields, false)
+      p.start = page * size; p.num = size
+      let more: any
+      try { more = await rawFeatures(p, opts) } catch (e) { throw why }
+      const got: any[] = Array.isArray(more?.features) ? more.features : []
+      all.push(...got)
+      if (!more?.exceededTransferLimit || !got.length) {
+        try { res.features = all; res.exceededTransferLimit = false; return res } catch (e) { return { ...res, features: all, exceededTransferLimit: false } }
+      }
+    }
+    throw why
   }
   const tryPlain = async <R>(kind: string, first: (() => Promise<R>) | null, second: (why: any) => Promise<R>): Promise<R> => {
     if (first && !weak().has(kind)) {
