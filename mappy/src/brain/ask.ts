@@ -17,6 +17,8 @@ import type { QueryField } from './analysis'
 export interface AskLayer {
   key: string
   title: string
+  /** The groups it sits in and its own name, "Schools > Attendance Areas > Elementary". Their words are not filters. */
+  path?: string
   fields: QueryField[]
   /** Distinct values of short text fields, by field name (coded-value names are read from the fields). */
   values?: { [field: string]: string[] }
@@ -134,7 +136,7 @@ function knownValues (layer: AskLayer, f: QueryField): Array<{ label: string, st
   return (layer.values?.[f.name] || []).map(v => ({ label: String(v), stored: v }))
 }
 
-interface LayerHit { layer: AskLayer, start: number, end: number }
+interface LayerHit { layer: AskLayer, start: number, end: number, /** The name's words, when they were found apart from each other. */ words?: string[] }
 /** The layer a sentence names: "parcels", "the fire hydrants", "hydrant". The longest name wins. */
 export function mentionedLayer (text: string, layers: AskLayer[]): LayerHit | null {
   const t = ` ${text.toLowerCase().replace(/[^a-z0-9$%.<>=+-]+/g, ' ')} `
@@ -149,14 +151,35 @@ export function mentionedLayer (text: string, layers: AskLayer[]): LayerHit | nu
     const last = tail(l)
     // "hydrants" for Fire Hydrants, when no other layer ends the same way.
     if (last !== title && last.length >= 4 && tailCount.get(stem(last)) === 1) { forms.add(last); forms.add(last.replace(/s$/, '')); forms.add(last + 's') }
+    // "council districts" for City Council Districts: the end of a longer name, two words or more.
+    const words = title.split(' ')
+    for (let k = 1; k < words.length - 1; k++) { const end = words.slice(k).join(' '); forms.add(end); forms.add(end.replace(/s$/, '')); forms.add(end.replace(/ies$/, 'y')) }
     for (const form of forms) {
       if (form.length < 3) continue
       const at = t.indexOf(` ${form} `)
       if (at >= 0 && form.length > bestLen) { best = { layer: l, start: at, end: at + form.length + 1 }; bestLen = form.length }
     }
   }
+  if (best) return best
+  // "Sales in 2025" for 2025 Sales: every word of a longer name is there, in any order.
+  const has = (w: string): number => { for (const f of [w, w.replace(/s$/, ''), w + 's', w.replace(/ies$/, 'y')]) { const at = t.indexOf(` ${f} `); if (at >= 0 && f.length >= 2) return at } return -1 }
+  for (const l of layers) {
+    const words = l.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(w => w && !['the', 'of', 'and', 'a', 'in'].includes(w))
+    if (words.length < 2 || words.join('').length <= bestLen) continue
+    const ats = words.map(has)
+    if (ats.some(a => a < 0)) continue
+    const start = Math.min(...ats)
+    best = { layer: l, start, end: start, words }
+    bestLen = words.join('').length
+  }
   return best
 }
+
+/** "$500,000", "2 million", "500k": said like money. */
+const MONEYISH = /\$|\d\s?(?:k|thousand|million|mil)\b/i
+
+/** The field an amount of money is about: a value first, then a price, a cost, an amount. */
+const moneyField = (fields: QueryField[]): QueryField | null => fieldFor('value', fields, 'number') || fieldFor('price', fields, 'number') || fieldFor('cost', fields, 'number') || fieldFor('amount', fields, 'number')
 
 const NUM = '\\$?\\s?(\\d[\\d,]*(?:\\.\\d+)?)\\s?(k|m|thousand|million|mil)?\\b'
 const toNumber = (digits: string, scale?: string): number => Number(digits.replace(/,/g, '')) * (/^(?:k|thousand)$/i.test(scale || '') ? 1e3 : /^(?:m|mil|million)$/i.test(scale || '') ? 1e6 : 1)
@@ -183,6 +206,17 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   let t = ` ${input.toLowerCase().replace(/[’`]/g, "'").replace(/[?!]+\s*$/, '').replace(/(\d),(\d{3})/g, '$1$2').replace(/[^a-z0-9$%.<>=+' -]+/g, ' ').replace(/\s+/g, ' ').trim()} `
   t = t.replace(/\b(are|is|was|were|do|does|did|have|has)n't\b/g, '$1 not').replace(/\bnon[- ](?=[a-z])/g, 'not ').replace(/\b(?:that|which) (?:are|is) not\b/g, 'not')
   if (t.length < 5 || t.length > 200 || SPATIAL.test(t)) return null
+  // A layer named with a number in it ("2023 Sales") and asked for with the words apart ("sale price in 2023"):
+  // the number is the layer's, so it is taken out before it can be read as a year or an amount.
+  let numbered: AskLayer | null = null
+  {
+    const withNumber = layers.filter(l => /\d/.test(l.title))
+    const pre = withNumber.length ? mentionedLayer(t, withNumber) : null
+    if (pre?.words) {
+      numbered = pre.layer
+      for (const w of pre.words.filter(x => /\d/.test(x))) t = t.replace(new RegExp(` (?:in |for |from |during |of )?${w} `), ' ')
+    }
+  }
   if (/\b(?:percent|percentage|share of|fraction|proportion|%|in (?:the )?(?:current |map )?(?:view|extent)|on (?:the |my )?screen)\b/.test(t)) return null
   if (/^ (?:turn|switch|toggle|hide|zoom|pan|go|open|close|print|measure|undo|redo|save|delete|only show|filter|clear|reset|pin|drop|rotate|tilt|set|make|change) /.test(t)) return null
   const eat = (re: RegExp): RegExpMatchArray | null => { const m = t.match(re); if (m) t = `${t.slice(0, m.index)} ${t.slice((m.index || 0) + m[0].length)}`.replace(/\s+/g, ' '); return m }
@@ -221,9 +255,14 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   eat(/\b(?:break down|breakdown(?: of)?|broken down)\b/)
 
   // ---- the layer
-  let hit = mentionedLayer(t, layers)
-  let layer: AskLayer | null = hit ? hit.layer : null
-  if (hit) t = `${t.slice(0, hit.start)} ¦ ${t.slice(hit.end)}`.replace(/\s+/g, ' ')
+  let hit = numbered ? null : mentionedLayer(t, layers)
+  let layer: AskLayer | null = numbered || (hit ? hit.layer : null)
+  if (hit?.words) {
+    // The name's words stood apart: each one is taken out, and the mark goes where the first one was.
+    let first = true
+    for (const w of hit.words) t = t.replace(new RegExp(` (?:${w}|${w.replace(/s$/, '')}|${w}s|${w.replace(/ies$/, 'y')}) `), () => { const r = first ? ' ¦ ' : ' '; first = false; return r })
+    t = t.replace(/\s+/g, ' ')
+  } else if (hit) t = `${t.slice(0, hit.start)} ¦ ${t.slice(hit.end)}`.replace(/\s+/g, ' ')
   const rest = (): string[] => t.replace(/¦/g, ' ').split(/\s+/).filter(Boolean)
   // "by zoning", "per owner", "for each land use": what follows, up to the layer's name or the end.
   const beforeGroup = t
@@ -255,6 +294,8 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   }
   const L = layer as AskLayer
   const fields = L.fields
+  // A field named in the question was recognized on the first layer that has it. Sibling layers ("2024 Sales", "2025 Sales") each hold their own copy, so it is pointed at this layer's.
+  for (let i = 0; i < tagged.length; i++) { const mine = tagged[i] && !fields.includes(tagged[i]) ? fields.find(f => f.name === tagged[i].name && f.type === tagged[i].type) : null; if (mine) tagged[i] = mine }
   const clauses: Clause[] = []
   const fieldOf = (phrase: string, want?: 'number' | 'text' | 'date'): QueryField | null => {
     for (const w of phrase.split(' ')) { const f = tagOf(w); if (f && fields.includes(f)) return f }
@@ -296,7 +337,7 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
     const bw = before.split(' ').filter(w => w && !/^(?:for|at|of|is|are|was|were|with|a|an|the|that|which|have|has|having|and)$/.test(w))
     const tries = [bw.slice(-3).join(' '), bw.slice(-2).join(' '), bw.slice(-1).join(' ')].filter(Boolean)
     for (const p of tries) { const f = fieldOf(p, 'number'); if (f) return f }
-    if (money) return fieldFor('value', fields, 'number')
+    if (money) return moneyField(fields)
     if (u) return fieldFor(/^(?:ac|acre)$/.test(u) ? 'acres' : /sq ?ft|square/.test(u) ? 'area' : /^(?:feet|foot|ft|mile|mi)$/.test(u) ? 'length' : /^(?:inch|inche|in)$/.test(u) ? 'diameter' : /years? old|year/.test(unit) ? 'year' : /^bed/.test(u) ? 'bedrooms' : /^bath/.test(u) ? 'bathrooms' : u, fields, 'number')
     return null
   }
@@ -308,7 +349,7 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   ]
   if ((m = t.match(new RegExp(`([a-z ]*?)\\bbetween ${NUM} (?:and|to) ${NUM}\\s?${UNIT}?`)))) {
     const lo = toNumber(m[2], m[3]); const hi = toNumber(m[4], m[5])
-    const f = unitField(m[6] || '', m[1].trim(), /\$/.test(m[0])) || fieldFor(t.slice((m.index || 0) + m[0].length).trim().split(' ').slice(0, 2).join(' '), fields, 'number')
+    const f = unitField(m[6] || '', m[1].trim(), MONEYISH.test(m[0])) || fieldFor(t.slice((m.index || 0) + m[0].length).trim().split(' ').slice(0, 2).join(' '), fields, 'number')
     if (f && lo <= hi) { clauses.push({ field: f, sql: `(${sqlName(f)} >= ${lo} AND ${sqlName(f)} <= ${hi})`, said: `${fieldLabel(f)} between ${lo.toLocaleString()} and ${hi.toLocaleString()}` }); t = t.replace(m[0], ` ${m[1]} `) }
   }
   for (let guard = 0; guard < 4; guard++) {
@@ -321,7 +362,7 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
       const before = c[1].replace(/¦/g, ' ').replace(/\s+/g, ' ').trim()
       const after = t.slice((c.index || 0) + c[0].length).trim().split(' ').slice(0, 2).join(' ')
       // "before/after 1990" on its own is a year; a four-digit number with "built" or "installed" too.
-      const f = unitField(c[4] || '', before, /\$/.test(c[0])) || fieldOf(after, 'number')
+      const f = unitField(c[4] || '', before, MONEYISH.test(c[0])) || fieldOf(after, 'number')
       if (!f) continue
       // "older than 30 years": a year field compared the other way round.
       const years = /years? old/.test(c[4] || '') || (/years?/.test(c[4] || '') && /older|newer/.test(c[0]))
@@ -453,7 +494,7 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
     if (field) stat = stat || 'avg'; else stat = undefined
   } else if (superlative) {
     kind = 'top'
-    field = rankField || (supDate ? (fieldFor(supClass, fields, 'date') || fields.find(f => dateField(f)) || null) : supClass === 'size' ? (sizeField(fields) || fieldFor(supClass, fields, 'number')) : fieldFor(supClass, fields, 'number'))
+    field = rankField || (supDate ? (fieldFor(supClass, fields, 'date') || fields.find(f => dateField(f)) || null) : supClass === 'size' ? (sizeField(fields) || fieldFor(supClass, fields, 'number')) : supClass === 'value' ? moneyField(fields) : fieldFor(supClass, fields, 'number'))
     if (supDate && !field) field = fieldFor('year', fields, 'number')
     // "biggest" with a number field named: that field. Without one, the layer's size field.
     if (!field) return null
@@ -486,7 +527,9 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   // Nothing recognized beyond a layer name: not a data question (the layer card answers "parcels").
   if (kind === 'list' && !clauses.length && !left.length && !/^ (?:which|what|list|show|find|get|give) /.test(` ${input.toLowerCase()} `.replace(/\s+/g, ' '))) return null
   if (kind === 'list' && !clauses.length && !left.length) return null
-  const unknown = left.filter(w => w.length > 1 && !tagOf(w) && !fieldFor(w, fields))
+  // Words from the layer's own name and the groups above it ("schools" for School Attendance Areas > Elementary) name the layer; they are not a filter.
+  const ownWords = new Set(`${L.path || ''} ${L.title}`.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2).map(stem))
+  const unknown = left.filter(w => w.length > 1 && !tagOf(w) && !fieldFor(w, fields) && !ownWords.has(stem(w)))
   return {
     layer: L.key, kind, clauses,
     field: kind === 'group' ? (stat ? field || undefined : undefined) : field || undefined,

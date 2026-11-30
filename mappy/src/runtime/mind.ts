@@ -3180,7 +3180,11 @@ export class Mind {
     if (aside) { const r = this.asideReply(raw, aside); if (r) return r }
     this.track(it.name)
     try {
-      const address = addressPrompt(raw)
+      let address = addressPrompt(raw)
+      // "2025 sales by type" starts like a street address, but the number belongs to a layer's name.
+      if (address && this.ctx.live.ready) {
+        try { const numbered = this.ctx.live.entries().filter(e => !e.isGroup && /\d/.test(e.title)); if (numbered.length && mentionedLayer(raw, numbered.map(e => schemaOf(this.ctx.live, e)))) address = null } catch (e) { }
+      }
       // An explicitly named layer always keeps its feature-search semantics.
       if (address && !(it.name === 'find' && it.scope && this.ctx.live.find(it.scope))) return await this.locateAddress(address)
       // "... in chat": rows in the conversation, not the Table widget.

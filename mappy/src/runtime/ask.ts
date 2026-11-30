@@ -23,7 +23,7 @@ const hidden = (f: any): boolean => /geometry|blob|raster|xml|oid|global-?id/i.t
 /** What the reader needs to know about a layer, with whatever values have been read so far. */
 export function schemaOf (live: LiveMap, e: LayerEntry): AskLayer {
   const t = live.target(e)
-  return { key: e.key, title: e.title, fields: Array.from(t?.fields || []) as QueryField[], values: (t && VALUES.get(t)) || undefined, displayField: t?.displayField, isTable: e.isTable }
+  return { key: e.key, title: e.title, path: e.path, fields: Array.from(t?.fields || []) as QueryField[], values: (t && VALUES.get(t)) || undefined, displayField: t?.displayField, isTable: e.isTable }
 }
 
 /** Reads the distinct values of a layer's short text fields, once. Fields with many values (names, addresses) are left as free text. */
@@ -88,7 +88,8 @@ function sayMeasure (f: QueryField, v: any): string {
 }
 
 const nounOf = (title: string): { one: string, many: string } => {
-  const many = title.toLowerCase()
+  // "All Businesses" reads as "businesses" in a sentence.
+  const many = title.toLowerCase().replace(/^all (?=\S)/, '')
   return { one: /ies$/.test(many) ? many.replace(/ies$/, 'y') : /(?:ss|us|is)$/.test(many) ? many : many.replace(/s$/, ''), many: /s$/.test(many) ? many : many + (/(?:ing|ation)$/.test(many) ? ' areas' : ' records') }
 }
 const listOut = (items: string[]): string => items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
@@ -303,12 +304,15 @@ export async function runAsk (live: LiveMap, entry: LayerEntry, ask: Ask, max: n
  * Words the reader could not place: try them as text in the layer's free-text fields (names,
  * addresses, owners). Returns the clause to add when exactly that phrase is found there.
  */
+/** Fields that hold links and file names, not words about the thing: a word found inside one says nothing. */
+const LINKISH = /\b(?:url|link|website|web ?site|web ?page|href|hyperlink|photo|picture|image|img|thumbnail|attachment|pdf|document|file ?name|path)\b|_url$|^url_/i
+
 export async function probeText (live: LiveMap, entry: LayerEntry, phrase: string, where: string): Promise<{ field: QueryField, sql: string, said: string } | null> {
   const target = live.target(entry)
   const text = phrase.replace(/[%_']/g, ' ').replace(/\s+/g, ' ').trim()
   if (!target || text.length < 3 || typeof target.queryFeatureCount !== 'function') return null
   const known = VALUES.get(target) || {}
-  const fields = (Array.from(target.fields || []) as any[]).filter(f => isText(f) && !hidden(f) && !f.domain?.codedValues && (!known[f.name] || f.name === target.displayField) && /^[a-z_][a-z0-9_.]*$/i.test(f.name))
+  const fields = (Array.from(target.fields || []) as any[]).filter(f => isText(f) && !hidden(f) && !f.domain?.codedValues && (!known[f.name] || f.name === target.displayField) && /^[a-z_][a-z0-9_.]*$/i.test(f.name) && !LINKISH.test(`${f.name} ${f.alias || ''}`))
   const order = [...fields.filter(f => f.name === target.displayField), ...fields.filter(f => f.name !== target.displayField)].slice(0, 4)
   for (const f of order) {
     try {
