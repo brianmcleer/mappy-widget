@@ -2044,7 +2044,8 @@ export class Mind {
    * Names and the layer's display field beat addresses, phone numbers, links, ids and dates;
    * coded values come back as their names. Empty when nothing fits.
    */
-  private answerField (entry: LayerEntry, g: any, thing: string): { value: string, field: string } {
+  /** The value that answers the question, and `also`: a second telling value from the same feature (a district's code and who represents it). */
+  private answerField (entry: LayerEntry, g: any, thing: string): { value: string, field: string, also?: string } {
     const a = g?.attributes || {}
     const t: any = this.ctx.live.target(entry)
     const fields: any[] = (t?.fields?.toArray ? t.fields.toArray() : t?.fields) || Object.keys(a).map(name => ({ name }))
@@ -2069,6 +2070,7 @@ export class Mind {
     const kin = new Set(asked.flatMap(w => [w, ...(KIN[w] || KIN[w.replace(/s$/, '')] || [])]))
     const wantsAddress = asked.some(w => /addr|street|location/.test(w))
     let best = { value: '', field: '', score: -99 }
+    let second = { value: '', field: '', score: -99 }
     for (const f of fields) {
       const name = String(f.name || '')
       if (/^(objectid|fid|oid|shape|globalid|created|last_?edited|st_area|st_length|shape_)/i.test(name)) continue
@@ -2082,7 +2084,9 @@ export class Mind {
       const words = label.split(/\s+/)
       let s = 0
       if (Array.from(kin).some(k => words.some(w => w === k || w.startsWith(k)))) s += 5
-      if (asked.some(k => label.includes(k))) s += 2
+      // The field named like the thing asked for ("district" for "which council district") leads.
+      if (asked.some(k => words.some(w => w === k || w === k + 's' || w + 's' === k))) s += 5
+      else if (asked.some(k => label.includes(k))) s += 2
       if (name === t?.displayField) s += 2
       if (/(^| )(name|label|title|desc|description)( |$)|name$/.test(label)) s += 2
       if (!wantsAddress && /addr|situs|street|mail|zip|postal/.test(label)) s -= 5
@@ -2093,9 +2097,12 @@ export class Mind {
       if (/^https?:/i.test(text)) s -= 6
       if (/^-?\d+(\.\d+)?$/.test(text)) s -= 2
       if (text.length > 80) s -= 2
-      if (s > best.score) best = { value: text, field: fieldLabel(f), score: s }
+      if (s > best.score) { second = best; best = { value: text, field: fieldLabel(f), score: s } } else if (s > second.score) second = { value: text, field: fieldLabel(f), score: s }
     }
-    return best.score > -3 ? { value: best.value, field: best.field } : { value: '', field: '' }
+    if (best.score <= -3) return { value: '', field: '' }
+    // A second value worth saying: about the thing too, short, and not the same words again.
+    const also = second.score >= 5 && second.score >= best.score - 4 && second.value.length <= 40 && flat(second.value) !== flat(best.value) && !flat(best.value).includes(flat(second.value)) ? second.value : undefined
+    return { value: best.value, field: best.field, also }
   }
 
   /** The point a place question is about: coordinates, the map center, or an address found with the app's locator. */
@@ -2127,10 +2134,17 @@ export class Mind {
     const thing = pq.thing || ''
     const parcelish = !thing || /parcel|owner|property|lot\b|tax/i.test(thing)
     let entries: LayerEntry[] = []
+    let fromGroup: LayerEntry | null = null
     if (parcelish) entries = live.parcelLayers()
     else {
       const e = live.matchTitle(thing)
       if (e && !e.isGroup) entries = [e]
+      // A group of areas ("School Attendance Areas" holding Elementary, Middle and High): each one answers.
+      else if (e) {
+        const under = (x: LayerEntry): boolean => x.ancestors.includes(live.target(e))
+        const kids = live.entries().filter(x => !x.isGroup && !x.isTable && under(x) && live.canAsk(x) && /polygon/i.test(String(live.target(x)?.geometryType || '')) && typeof live.target(x)?.queryFeatures === 'function')
+        if (kids.length) { entries = kids.slice(0, 6); fromGroup = e }
+      }
     }
     // "Who owns this" with a parcel's popup open: answer from that feature, no lookup needed.
     let entry: LayerEntry | null = null; let g: any = null
@@ -2158,9 +2172,13 @@ export class Mind {
     const spot = g ? { at: (() => { const ll = this.recentPlace(); return ll ? [ll.lat, ll.lon] as [number, number] : this.mapContext()?.center })(), label: spotLabel || 'this feature', location: undefined } : await this.pointFor(pq, spotLabel)
     if (!spot || !spot.at) return null
     let failed = false
-    for (const e of g ? [] : entries.slice(0, 3)) {
-      try { g = await live.featureAt(e, spot.at, true) } catch (e) { failed = true; continue }
-      if (g) { entry = e; break }
+    // Areas that overlap at the spot (a district and an at-large seat), and each layer of a group, all answer.
+    const others: Array<{ entry: LayerEntry, g: any }> = []
+    for (const e of g ? [] : entries.slice(0, fromGroup ? 6 : 3)) {
+      let found: any[] = []
+      try { found = parcelish ? [await live.featureAt(e, spot.at, true)].filter(Boolean) : await live.featuresAt(e, spot.at, 4) } catch (err) { failed = true; continue }
+      if (!found.length) continue
+      if (!g) { g = found[0]; entry = e; for (const x of found.slice(1)) others.push({ entry: e, g: x }); if (!fromGroup) break } else for (const x of found) others.push({ entry: e, g: x })
     }
     if (!g && failed) {
       if (!only) return null
@@ -2186,6 +2204,17 @@ export class Mind {
     const extra = [facts.number && `Parcel ${facts.number}`, facts.acres && `${facts.acres} acres`, facts.address && facts.address.toUpperCase() !== spot.label.toUpperCase() && facts.address].filter(Boolean).join(' · ')
     const answer = parcelish ? { value: '', field: '' } : this.answerField(entry, g, thing)
     const named = answer.value && flat(answer.value) !== flat(entry.title) ? answer.value : ''
+    const withAlso = (a: { value: string, also?: string }): string => a.also ? `**${a.value}** (${a.also})` : `**${a.value}**`
+    // Several answers: one line each for the layers of a group, one sentence for areas that overlap.
+    let several = ''
+    if (!parcelish && !pq.yesNo && others.length && named) {
+      const rows = [{ entry, a: answer }, ...others.map(o => ({ entry: o.entry, a: this.answerField(o.entry, o.g, thing) }))].filter(r => r.a.value)
+      if (rows.length > 1) {
+        several = fromGroup
+          ? `${spot.label}, by ${fromGroup.title.toLowerCase()}:\n${rows.map(r => `- ${r.entry.title}: ${withAlso(r.a)}`).join('\n')}`
+          : `${spot.label} is in ${listOf(rows.map(r => withAlso(r.a)))}.`
+      }
+    }
     const floodPairs = pq.yesNo && /flood|sfha|floodplain|floodway/i.test(`${thing} ${entry.title}`)
       ? Object.keys(g.attributes || {}).map(k => ({ label: fieldLabel(((live.target(entry)?.fields?.toArray ? live.target(entry).fields.toArray() : live.target(entry)?.fields) || []).find((f: any) => f.name === k) || { name: k }), value: String(g.attributes[k] ?? '') }))
       : null
@@ -2200,7 +2229,8 @@ export class Mind {
     }
     else if (parcelish && facts.owner) reply.text = `**${facts.owner}** owns ${spot.label}.${extra ? `\n\n${extra}` : ''}`
     else if (parcelish) reply.text = `Here is the parcel at ${spot.label}.${extra ? `\n\n${extra}` : ''}`
-    else if (named) reply.text = placeFact(spot.label, thing || pq.thing || '', entry.title, answer.field || '', named, q)
+    else if (several) reply.text = several
+    else if (named) reply.text = (answer.also ? placeFact(spot.label, thing || pq.thing || '', entry.title, answer.field || '', named, q).replace(/\.$/, '') + ` (${answer.also}).` : placeFact(spot.label, thing || pq.thing || '', entry.title, answer.field || '', named, q))
     else reply.text = `${spot.label} is in ${entry.title}.`
     reply.text += '\n\nThe details are open on the map.'
     // Offer what was not just asked, about the same place.
@@ -4961,13 +4991,16 @@ function fieldSentence (field: string, pairs: Array<{ label: string, value: stri
 
 /** "Property Information - Trash Pickup Day" -> "Trash Pickup Day"; "Elementary School Attendance Areas" -> "Elementary School". */
 const WEEKDAY = /^(mon|tues|wednes|thurs|fri|satur|sun)day$/i
-const AREA_WORDS = /zone|zoning|district|area|ward|precinct|boundar|limit|neighbou?rhood|subdivision|tract|basin|region|attendance|overlay|floodplain|corridor|plan\b|jurisdiction/i
+const AREA_WORDS = /zone|zoning|district|area|ward|precinct|boundar|limit|neighbou?rhood|subdivision|tract|basin|region|attendance|overlay|floodplain|corridor|plan\b|jurisdiction|\bparks?\b|township|\bsection|\bcounty|\bcity\b|\btown\b|habitat|watershed|parish|borough|campus|reservation|forest/i
 
 /**
  * One plain sentence for a value found at a place, worded for what kind of value it is:
  * "Trash pickup at 250 N 5th St is on **Tuesday**.", "1138 White Ave is zoned **RM-8**.",
  * "1138 White Ave is in Council District **3**.", "The water district for X is **Ute Water**."
  */
+/** "A, B and C". */
+function listOf (items: string[]): string { return items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` }
+
 function placeFact (where: string, thing: string, layer: string, label: string, value: string, q: string): string {
   const out = placeFactRaw(where, thing, layer, label, value, q)
   return out.charAt(0).toUpperCase() + out.slice(1)

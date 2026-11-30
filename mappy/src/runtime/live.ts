@@ -842,6 +842,27 @@ export class LiveMap {
    * The feature of a layer at a spot: the parcel under an address point, the city limits or
    * flood zone around it. The spot is a map point, or [latitude, longitude].
    */
+  /** Every feature of a layer at a spot (areas that overlap each give one), up to `max`. Throws when the layer cannot be asked. */
+  async featuresAt (e: LayerEntry, at: any, max = 4): Promise<any[]> {
+    const view = this.view
+    const t = this.target(e)
+    if (!view || !t || typeof t.queryFeatures !== 'function') throw new Error('This layer cannot be queried.')
+    if (t.load && !t.loaded) await withTimeout(t.load(), 8000)
+    const geometry = Array.isArray(at) ? { type: 'point', x: at[1], y: at[0], spatialReference: { wkid: 4326 } } : at
+    const polygon = /polygon/i.test(String(t.geometryType || ''))
+    const fs = await withTimeout(t.queryFeatures({
+      geometry,
+      spatialRelationship: 'intersects',
+      ...(polygon ? {} : { distance: 15, units: 'feet' }),
+      where: t.definitionExpression || '1=1',
+      outFields: ['*'],
+      returnGeometry: true,
+      outSpatialReference: view.spatialReference,
+      num: Math.max(1, max)
+    }), 10000)
+    return toArr(fs?.features).slice(0, Math.max(1, max))
+  }
+
   async featureAt (e: LayerEntry, at: any, strict = false): Promise<any | null> {
     const view = this.view
     const t = this.target(e)
