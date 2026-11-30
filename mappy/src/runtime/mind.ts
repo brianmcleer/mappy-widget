@@ -1659,7 +1659,23 @@ export class Mind {
     try {
       if (within) rows = await live.near(e, origin, pq.feet || 500, limit)
       else for (const feet of [500, 2000, 8000, 26400]) { rows = await live.near(e, origin, feet, limit); if (rows.length >= limit || feet === 26400) break }
-    } catch (err) { return { text: `**${e.title}** could not be searched by distance (${err instanceof Error ? err.message : 'query failed'}).`, mood: 'alert' } }
+    } catch (err) {
+      // Records but no shapes (the layer's Shape field is hidden in its service): they can be counted and named, not measured or drawn.
+      if ((err as any)?.noShapes) {
+        const got: any[] = (err as any).features || []
+        const far = pq.feet || (within ? 500 : 26400)
+        const total = await live.countNear(e, origin, far)
+        const t: any = live.target(e)
+        const names = got.map(g => String(g.attributes?.[t?.displayField] ?? '').trim()).filter(Boolean).slice(0, 8)
+        const span = far < 5280 ? `${Math.round(far).toLocaleString()} ft` : `${(far / 5280).toFixed(1)} mi`
+        const place = spot.label || niceAddress(pq.place || '')
+        return {
+          text: `**${(total ?? got.length).toLocaleString()} ${e.title}** ${(total ?? got.length) === 1 ? 'is' : 'are'} within ${span} of ${place}${names.length ? `, such as ${names.slice(0, 5).join(', ')}` : ''}. I cannot say which is closest or show them: this layer's service gives its records without their shapes. Whoever publishes it can fix that by making the layer's Shape field visible.`,
+          mood: 'think', sources: [{ title: e.title, detail: 'Counted by distance; the service returns no shapes' }]
+        }
+      }
+      return { text: `**${e.title}** could not be searched by distance (${err instanceof Error ? err.message : 'query failed'}).`, mood: 'alert' }
+    }
     const info = live.info(e)
     const name = (g: any): string => {
       const a = g.attributes || {}

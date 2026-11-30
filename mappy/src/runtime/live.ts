@@ -928,11 +928,15 @@ export class LiveMap {
       where: t.definitionExpression || '1=1', outFields: ['*'], returnGeometry: true, outSpatialReference: { wkid: 4326 }, num: Math.max(limit * 4, 40)
     }), 12000)
     const out: Array<{ graphic: any, feet: number, latLon: [number, number] }> = []
-    for (const g of toArr(fs?.features)) {
+    const got = toArr(fs?.features)
+    for (const g of got) {
       const near = nearestVertex(g.geometry, origin)
       if (!near) continue
       out.push({ graphic: g, feet: near.feet, latLon: near.latLon })
     }
+    // Some services answer with records but no shapes (the layer's Shape field is hidden in the map
+    // service). They are there, but nothing can be measured to them: say that, never "none nearby".
+    if (got.length && !out.length) throw Object.assign(new Error('the service gives its records without their shapes'), { noShapes: true, features: got })
     out.sort((a, b) => a.feet - b.feet)
     return out.slice(0, limit)
   }
