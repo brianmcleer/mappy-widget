@@ -113,7 +113,7 @@ function sayMeasure (f: QueryField, v: any): string {
 const nounOf = (title: string): { one: string, many: string } => {
   // "All Businesses" reads as "businesses" in a sentence.
   const many = title.toLowerCase().replace(/^all (?=\S)/, '').replace(/\best\.?$/, 'places')
-  return { one: /ies$/.test(many) ? many.replace(/ies$/, 'y') : /(?:ss|us|is)$/.test(many) ? many : many.replace(/s$/, ''), many: /s$/.test(many) ? many : many + (/(?:zoning|planning|annexation|floodplain|flooding|housing|parking)$/.test(many) ? ' areas' : /(?:lodging|dining|shopping|camping)$/.test(many) ? ' places' : /(?:ing|ation)$/.test(many) ? ' areas' : ' records') }
+  return { one: /ies$/.test(many) ? many.replace(/ies$/, 'y') : /(?:ss|us|is)$/.test(many) ? many : many.replace(/s$/, ''), many: /s$/.test(many) ? many : (/(?:location|station)$/.test(many) ? many + 's' : many + (/(?:zoning|planning|annexation|floodplain|flooding|housing|parking)$/.test(many) ? ' areas' : /(?:lodging|dining|shopping|camping)$/.test(many) ? ' places' : /(?:ing|ation)$/.test(many) ? ' areas' : ' records')) }
 }
 const listOut = (items: string[]): string => items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
 
@@ -385,6 +385,11 @@ export async function runAsk (live: LiveMap, entry: LayerEntry, ask: Ask, max: n
       const even = shown.filter(r => r.count === shown[0].count)
       const more = even.length === shown.length && rows.length > shown.length
       text = `${listOut(even.slice(0, 4).map(r => `**${r.label}**`))}${even.length > 4 || more ? ' and others' : ''} tie for the ${ask.order === 'asc' ? 'fewest' : 'most'} ${noun.many}${read}: ${shown[0].count.toLocaleString()} each.`
+    }
+    else if (!value && shown[0].label === '(none)' && shown.length > 1 && ask.order !== 'asc') {
+      // Most rows left blank: said first, then the kinds that are filled in.
+      const filled = shown.slice(1)
+      text = `**${shown[0].count.toLocaleString()}** ${noun.many}${read} have no ${fieldLabel(g)}. Of the rest, **${filled[0].label}** has the most: ${filled[0].count.toLocaleString()}${filled.length > 1 ? `. Then ${listOut(filled.slice(1, 3).map(r => `${r.label} (${r.count.toLocaleString()})`))}` : ''}.`
     }
     else text = `**${shown[0].label}** has the ${ask.order === 'asc' ? 'fewest' : 'most'} ${noun.many}${read}: ${shown[0].count.toLocaleString()}${shown.length > 1 ? `. Then ${listOut(shown.slice(1, 3).map(r => `${r.label} (${r.count.toLocaleString()})`))}` : ''}.`
     const chartable = shown.length >= 2 && shown.length <= 12

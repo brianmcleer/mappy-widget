@@ -186,6 +186,8 @@ export class Mind {
   /** The reply that answered it: follow-ups ("who owns it", "which ones are over 5 acres") apply while it is the latest thing said. */
   private lastAskReply: Reply | null = null
   private lastAskAt = 0
+  /** The value an area question last answered with (a zoning code, a district), for "what does that mean". */
+  private lastNamed: { value: string, at: number } | null = null
   /** The layer whose areas were last ranked by measuring their shapes. */
   private lastMeasured: { key: string, at: number } | null = null
   /** This turn was keepsake talk (the passport, our story): it earns nothing itself. */
@@ -612,6 +614,8 @@ export class Mind {
       const felt = this.feelings(input)
       if (felt) return felt
     }
+    // "What does that mean" right after an answer like "zoned MU-3": the code just said.
+    if (this.lastNamed && Date.now() - this.lastNamed.at < 10 * 60000 && /^(?:and )?what (?:does|do) (?:that|it|this|those) (?:mean|stand for)[?.!]*$|^what(?:'s| is) that[?.!]*$|^meaning[?.!]*$/i.test(input.trim())) input = `what does ${this.lastNamed.value} mean`
     const continued = this.placeConversation && followPlaceQuestion(plain, this.placeConversation)
     if (continued) input = continued
     let read = { text: input, changed: false, swaps: [] as Array<[string, string]> }
@@ -727,12 +731,38 @@ export class Mind {
         const text = ` ${flat(raw)} `
         for (const g of live.entries().filter(x => x.isGroup)) {
           const f = flat(g.title)
-          const said = [f, f.replace(/s$/, '')].find(x => x.length >= 4 && text.includes(` ${x} `))
+          // The group by its name, or by another form of it ("annexed" for Annexations).
+          const said = [f, f.replace(/s$/, '')].find(x => x.length >= 4 && text.includes(` ${x} `)) || (!f.includes(' ') && f.length >= 6 ? text.trim().split(' ').find(w => w.length >= 6 && w.slice(0, 5) === f.slice(0, 5) && !/^\d/.test(w)) : undefined)
           if (!said || entries.some(e => flat(e.title) === f)) continue
+          // "Annexations since 2020", "annexed before 1950": every layer of the group whose years fall in the range, counted.
+          const range = raw.match(/\b(since|after|from|starting(?: in)?|before|until|through|up to|prior to)\s+((?:19|20)\d{2})\b/i) || null
+          const between = raw.match(/\b(?:between|from)\s+((?:19|20)\d{2})\s+(?:and|to|through|-)\s+((?:19|20)\d{2})\b/i)
+          if ((range || between) && !only) {
+            const lo = between ? Number(between[1]) : /since|from|starting/i.test(range![1]) ? Number(range![2]) : /after/i.test(range![1]) ? Number(range![2]) + 1 : 0
+            const hi = between ? Number(between[2]) : /before|prior/i.test(range![1]) ? Number(range![2]) - 1 : /until|through|up to/i.test(range![1]) ? Number(range![2]) : 9999
+            const span = (title: string): [number, number] | null => { const ys = (title.match(/\b(?:1[6-9]|20)\d{2}\b/g) || []).map(Number); if (!ys.length) return null; return /^\s*(?:pre|before|prior)/i.test(title) ? [0, ys[0] - 1] : [Math.min(...ys), Math.max(...ys)] }
+            const kids = entries.filter(e => e.ancestors.includes(live.target(g)) && span(e.title)).filter(e => { const [a, b] = span(e.title)!; return b >= lo && a <= hi })
+            if (kids.length) {
+              const counts = await Promise.all(kids.map(async k => { try { const t: any = live.target(k); const q: any = t.createQuery ? t.createQuery() : { where: '1=1' }; return Number(await t.queryFeatureCount(q)) } catch (err) { return NaN } }))
+              const good = counts.filter(n => Number.isFinite(n))
+              if (good.length) {
+                const partial = kids.some(e => { const [a, b] = span(e.title)!; return a < lo || b > hi })
+                const saidRange = between ? `from ${lo} to ${hi}` : `${range![1].toLowerCase()} ${range![2]}`
+                this.lastLayer = g.path
+                return {
+                  text: `There are **${good.reduce((a, b) => a + b, 0).toLocaleString()}** ${g.title.toLowerCase()} ${saidRange}, across ${kids.length} layer${kids.length === 1 ? '' : 's'}.${partial ? ' A layer that spans several years is counted whole, so this may run a little high.' : ''}`,
+                  mood: 'acknowledge', sources: [{ title: g.title, detail: `Live layer queries · ${new Date().toLocaleTimeString()}` }],
+                  table: { columns: [g.title, 'Count'], rows: kids.map((k, i) => [k.title, Number.isFinite(counts[i]) ? counts[i].toLocaleString() : 'no answer']) }
+                }
+              }
+            }
+          }
           const kids = entries.filter(e => e.ancestors.includes(live.target(g)) && new RegExp(`\\b${yr[1]}\\b`).test(e.title))
           const rest = kids.length === 1 ? flat(kids[0].title).replace(yr[1], ' ').replace(/\s+/g, ' ').trim() : ''
           if (kids.length !== 1 || (rest && text.includes(` ${rest} `))) continue
           raw = raw.replace(new RegExp(`\\s*\\b(?:(?:in|for|from|during|of)\\s+)?${yr[1]}\\b`), '').replace(new RegExp(said.split(' ').join('[^a-z0-9]+'), 'i'), rest ? kids[0].title : live.nameOf(kids[0]))
+          // "What was annexed in 2024": the things in that year's layer.
+          if (/^(?:what|which)\s+(?:was|were|got|is|are)\b/i.test(raw) && !only) return await this.answerAsk({ layer: kids[0].key, kind: 'list', clauses: [], unknown: [] }, kids[0])
           break
         }
       }
@@ -905,7 +935,7 @@ export class Mind {
       if (this.lastAsk !== keep.ask) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
     }
     // "How many vacant parcels" when Vacant Parcels is a group (Residential, Commercial, Agricultural): each layer counted, and the total.
-    const groupAsk = only ? null : raw.trim().match(/^(?:(how many|count(?: the| of| up)?|number of|total number of|list(?: the| all| all the)?|biggest|largest|smallest)\s+)(?:the\s+)?(.{3,50}?)(?:\s+(?:are there|are in (?:the |this )?(?:map|city|town|county)|do (?:we|you) have|exist))?[?.!]*$/i)
+    const groupAsk = only ? null : raw.trim().match(/^(?:(?:what(?:'s|s| is)|which is|show(?: me)?|find)\s+(?:the\s+)?(?=biggest|largest|smallest))?(?:(how many|count(?: the| of| up)?|number of|total number of|list(?: the| all| all the)?|biggest|largest|smallest)\s+)(?:the\s+)?(.{3,50}?)(?:\s+(?:are there|are in (?:the |this )?(?:map|city|town|county)|do (?:we|you) have|exist))?[?.!]*$/i)
     if (groupAsk) {
       const group = this.groupNamed(groupAsk[2])
       const kids = group ? entries.filter(e => !e.isTable && e.ancestors.includes(live.target(group)) && live.canAsk(e)) : []
@@ -948,6 +978,32 @@ export class Mind {
               table: { columns: [group.title, 'Count'], rows: kids.map((k, i) => [k.title, Number.isFinite(counts[i]) ? counts[i].toLocaleString() : 'no answer']) },
               suggest: [`How many ${one}?`]
             }
+          }
+        }
+        // "Biggest subdivision" across a group: the top of each layer that keeps a size, then the top of those.
+        if (/^(?:biggest|largest|smallest)/i.test(groupAsk[1])) {
+          const asc = /smallest/i.test(groupAsk[1])
+          const tops = (await Promise.all(kids.map(async k => {
+            try {
+              const t: any = live.target(k); const f = sizeField(schemaOf(live, k).fields); const lf = labelField(t)
+              if (!f || !/^[a-z_][a-z0-9_.]*$/i.test(f.name)) return null
+              const q: any = t.createQuery ? t.createQuery() : { where: '1=1' }
+              q.where = `(${q.where || '1=1'}) AND ${f.name} > 0`; q.outFields = ['*']; q.orderByFields = [`${f.name} ${asc ? 'ASC' : 'DESC'}`]; q.num = 1; q.returnGeometry = true
+              const res: any = await withTimeout(t.queryFeatures(q), 10000)
+              const g0: any = Array.from(res?.features || [])[0]
+              const v = g0 ? Number(g0.attributes?.[f.name]) : NaN
+              return g0 && Number.isFinite(v) ? { k, g: g0, v, f, label: String(g0.attributes?.[lf] ?? '').trim() || k.title } : null
+            } catch (err) { return null }
+          }))).filter(Boolean) as Array<{ k: LayerEntry, g: any, v: number, f: QueryField, label: string }>
+          const sameUnit = new Set(tops.map(x => flat(fieldLabel(x.f)))).size === 1
+          if (tops.length && sameUnit) {
+            tops.sort((a, b) => asc ? a.v - b.v : b.v - a.v)
+            const top = tops[0]
+            const say = (x: typeof top): string => `${x.v > 0 && x.v < 0.01 ? x.v.toPrecision(2) : x.v.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${fieldLabel(x.f).toLowerCase()}`
+            this.lastLayer = top.k.path
+            this.lastResults = tops.slice(0, 8).map(x => ({ entry: x.k, graphic: x.g, label: x.label, detail: say(x) })); this.lastResultsAt = Date.now()
+            try { await live.show(this.lastResults[0]) } catch (err) { }
+            return { text: `The ${groupAsk[1].toLowerCase()} of the ${group.title.toLowerCase()} is **${top.label}**: ${say(top)}, in the layer **${top.k.title}**.${tops.length > 1 ? ` Next: ${tops.slice(1, 3).map(x => `${x.label} (${say(x)}, ${x.k.title})`).join(', ')}.` : ''}${tops.length < kids.length ? ` ${kids.length - tops.length} layer${kids.length - tops.length === 1 ? '' : 's'} had no size to compare.` : ''}`, mood: 'pleased', sources: [{ title: group.title, detail: 'The top of each layer, compared' }], results: this.lastResults }
           }
         }
         return { text: `**${group.title}** is a group of ${kids.length} layers: ${names.slice(0, 12).join(', ')}${names.length > 12 ? `, and ${names.length - 12} more` : ''}. Ask about one of them, like “${groupAsk[1].toLowerCase().replace(/\s+(?:the|of|up|all|all the)$/, '')} ${one}”.`, mood: 'talk', suggest: [`How many ${group.title.toLowerCase()}?`, `Show ${group.title}`] }
@@ -1840,6 +1896,17 @@ export class Mind {
         this.placeNames.set(placeKey(spot.lat, spot.lon), spot.label)
       }
     }
+    // "What is the future land use", "and the flood zone": only a kind of area named, right after a place. That place is meant.
+    {
+      const only = q.match(/^(?:and |so |ok |okay )?(?:what(?:'s|s| is| about)|how about|and) (?:the |its |it's )?(.{3,40}?)(?: there| here)?[?.!]*$/i)
+      const spot = only && !parsePlaceQuestion(q) ? this.recentPlace() : null
+      if (only && spot && Date.now() - (this.lastPlace?.at || 0) < 10 * 60000) {
+        const e = this.ctx.live.matchTitle(only[1])
+        const areaish = e && (e.isGroup || /polygon/i.test(String(this.ctx.live.target(e)?.geometryType || '')))
+        if (areaish && parsePlaceQuestion(`the ${only[1]} for 1 Main St`)) q = `the ${only[1]} for it`
+        else if (areaish) q = `what ${only[1]} is it in`
+      }
+    }
     // "Who is the rep": no place said at all, so the one just talked about.
     { const bare = parsePlaceQuestion(q); if (bare && /^(?:it|this|that|there)$/i.test(bare.place || '') && !THIS_PLACE.test(q)) q = `${q.replace(/[?.!]+$/, '')} for it` }
     const thisPlace = q.match(THIS_PLACE)
@@ -2669,6 +2736,7 @@ export class Mind {
     const extra = [facts.number && `Parcel ${facts.number}`, facts.acres && `${facts.acres} acres`, facts.address && facts.address.toUpperCase() !== spot.label.toUpperCase() && facts.address].filter(Boolean).join(' · ')
     const answer = parcelish ? { value: '', field: '' } : this.answerField(entry, g, thing)
     const named = answer.value && flat(answer.value) !== flat(entry.title) ? answer.value : ''
+    if (named) this.lastNamed = { value: named, at: Date.now() }
     const withAlso = (a: { value: string, also?: string }): string => a.also ? `**${a.value}** (${a.also})` : `**${a.value}**`
     // Several answers: one line each for the layers of a group, one sentence for areas that overlap.
     let several = ''
@@ -2685,7 +2753,7 @@ export class Mind {
       : null
     const flood = floodPairs ? floodVerdict(floodPairs, spot.label) : ''
     if (flood) reply.text = flood
-    else if (pq.yesNo) reply.text = this.inAreaVerdict(spot.label, thing, entry.title, named)
+    else if (pq.yesNo) reply.text = this.inAreaVerdict(spot.label, thing, entry.title.trim(), named)
     else if (parcelish && pq.field) {
       const t: any = live.target(entry)
       const fields: any[] = (t?.fields?.toArray ? t.fields.toArray() : t?.fields) || Object.keys(g.attributes || {}).map(name => ({ name }))
@@ -3314,20 +3382,76 @@ export class Mind {
     let layerNamed: LayerEntry | null = null
     try { layerNamed = this.resolveLayer(name, true, true) } catch (e) { layerNamed = null }
     if (layerNamed && flat(layerNamed.title).replace(/s$/, '') === flat(name).replace(/s$/, '')) return null
+    const isArea = (x: any): boolean => !!x?.graphic && /polygon/i.test(String(x.graphic.geometry?.type || live.target(x.entry)?.geometryType || ''))
+    // Its size: a field kept in acres, else its shape measured. Null when the layer gives neither.
+    const sizeOf = (x: any): { acres: number, measured: boolean, field?: QueryField } | null => {
+      if (!isArea(x)) return null
+      const size = sizeField(schemaOf(live, x.entry).fields)
+      const kept = size && /acre/i.test(`${size.name} ${size.alias || ''}`) ? Number(x.graphic.attributes?.[size.name]) : NaN
+      if (Number.isFinite(kept) && kept > 0) return { acres: kept, measured: false, field: size! }
+      const a = x.graphic.geometry ? shapeAcres(x.graphic.geometry, live.view?.spatialReference) : null
+      return a && a > 0 ? { acres: a, measured: true } : null
+    }
     let r: any = null
     try { r = await this.featureNamed(name) } catch (e) { r = null }
-    if (!r?.graphic || !/polygon/i.test(String(r.graphic.geometry?.type || live.target(r.entry)?.geometryType || ''))) return null
-    const fields = schemaOf(live, r.entry).fields
-    const size = sizeField(fields)
+    // The name also turned up on something that cannot be sized (a pipe named for the reservoir, an area with no shape): the area called that is the one meant.
+    if (!sizeOf(r)) {
+      r = null
+      for (const off of [false, true]) {
+        let found: any[] = []
+        try { found = await live.search(name, { hints: this.ctx.hints, max: 40, off }) } catch (e) { found = [] }
+        const areas = found.filter(x => sizeOf(x))
+        const exact = areas.filter(x => flat(String(x.label || '')) === flat(name))
+        r = exact[0] || (areas.length === 1 ? areas[0] : null) || (areas.length && new Set(areas.map(x => x.entry.key)).size === 1 && areas.every(x => flat(String(x.label || '')).includes(flat(name))) ? areas[0] : null)
+        if (r) break
+      }
+    }
+    // Or an area the search did not reach: an area layer that has that name among its values.
+    if (!r) {
+      try {
+        const areas = live.entries().filter(e => !e.isGroup && !e.isTable && live.canAsk(e) && /polygon/i.test(String(live.target(e)?.geometryType || ''))).slice(0, 40)
+        await Promise.all(areas.map(async e => { try { await loadValues(live, e) } catch (err) { } }))
+        const key = flat(name)
+        for (const e of areas) {
+          const sc = schemaOf(live, e)
+          const fname = Object.keys(sc.values || {}).find(f => (sc.values![f] || []).some(v => flat(String(v)) === key))
+          if (!fname || !/^[a-z_][a-z0-9_.]*$/i.test(fname)) continue
+          const value = (sc.values![fname] || []).find(v => flat(String(v)) === key)!
+          const t: any = live.target(e)
+          const q: any = t.createQuery ? t.createQuery() : { where: t.definitionExpression || '1=1' }
+          q.where = `(${q.where || '1=1'}) AND ${fname} = '${String(value).replace(/'/g, "''")}'`
+          q.outFields = ['*']; q.returnGeometry = true; q.outSpatialReference = { wkid: 4326 }
+          let g: any = null
+          try { const res: any = await t.queryFeatures(q); g = Array.from(res?.features || [])[0] } catch (err) { g = null }
+          const cand = g ? { entry: e, graphic: g, label: String(value), detail: '' } : null
+          if (cand && sizeOf(cand)) { r = cand; break }
+        }
+      } catch (e) { }
+    }
+    // Last, every area layer asked for a name like it (a lake in a layer of a hundred lakes, too many for a short list).
+    if (!r && /^[a-z0-9][a-z0-9 '&.#-]{2,40}$/i.test(name)) {
+      const areas = live.entries().filter(e => !e.isGroup && !e.isTable && live.canAsk(e) && /polygon/i.test(String(live.target(e)?.geometryType || '')) && /^[a-z_][a-z0-9_.]*$/i.test(labelField(live.target(e)))).slice(0, 90)
+      const key = flat(name)
+      const got = await Promise.all(areas.map(async e => {
+        try {
+          const t: any = live.target(e); const f = labelField(t)
+          const q: any = t.createQuery ? t.createQuery() : { where: t.definitionExpression || '1=1' }
+          q.where = `(${q.where || '1=1'}) AND UPPER(${f}) LIKE '%${name.toUpperCase().replace(/'/g, "''")}%'`
+          q.outFields = ['*']; q.returnGeometry = true; q.outSpatialReference = { wkid: 4326 }; q.num = 5
+          const res: any = await withTimeout(t.queryFeatures(q), 8000)
+          return (Array.from(res?.features || []) as any[]).map(g => ({ entry: e, graphic: g, label: String(g.attributes?.[f] ?? ''), detail: '' })).filter(x => sizeOf(x))
+        } catch (err) { return [] }
+      }))
+      const all = got.flat()
+      r = all.find(x => flat(x.label) === key) || (all.length === 1 ? all[0] : null) || (all.length && new Set(all.map(x => x.entry.key)).size === 1 ? all[0] : null)
+    }
+    const size = r ? sizeOf(r) : null
+    if (!r || !size) return null
     const big = (acres: number): string => acres >= 6400 ? `${(acres / 640).toFixed(acres >= 64000 ? 0 : 1)} sq mi (${Math.round(acres).toLocaleString()} acres)` : acres >= 10 ? `${Math.round(acres).toLocaleString()} acres` : acres >= 0.1 ? `${acres.toFixed(1)} acres` : `${Math.round(acres * 43560).toLocaleString()} sq ft`
-    const kept = size && /acre/i.test(`${size.name} ${size.alias || ''}`) ? Number(r.graphic.attributes?.[size.name]) : NaN
-    const measured = Number.isFinite(kept) && kept > 0 ? null : shapeAcres(r.graphic.geometry, live.view?.spatialReference)
-    const acres = Number.isFinite(kept) && kept > 0 ? kept : measured
-    if (!acres || !(acres > 0)) return null
     this.lastLayer = r.entry.path
     this.lastResults = [r]; this.lastResultsAt = Date.now()
     try { await live.show(r) } catch (e) { }
-    return { text: `**${r.label || name}** is about **${big(acres)}**.${measured ? ' Measured from its shape on the map, so treat it as an estimate.' : ''}`, mood: 'pleased', sources: [{ title: r.entry.title, detail: measured ? 'measured from the shape' : `${fieldLabel(size!)} on the layer` }], results: [r] }
+    return { text: `**${r.label || name}** is about **${big(size.acres)}**.${size.measured ? ' Measured from its shape on the map, so treat it as an estimate.' : ''}`, mood: 'pleased', sources: [{ title: r.entry.title, detail: size.measured ? 'measured from the shape' : `${fieldLabel(size.field!)} on the layer` }], results: [r] }
   }
 
   /** The group of layers some words name: its whole name, or the end of it when no other group or layer is called that ("crimes" for Recent Crimes). */
@@ -5657,7 +5781,7 @@ function followUps (pq: ReturnType<typeof parsePlaceQuestion>, q: string, has: (
 }
 
 /** "it", "this", "that address", "this parcel", "there" at the end of a place question. */
-const MID_PLACE = /\s+(?:it|this|that)(?=\s+(?:go to|attend|zoned for|feed (?:in)?to|belong to|sit|fall|lie)\b)/i
+const MID_PLACE = /\s+(?:it|this|that)(?=\s+(?:go to|attend|zoned for|feed (?:in)?to|belong to|sit|fall|lie|in|inside|within|part of|located in|annexed|built)\b)/i
 const THIS_PLACE = /\s+(?:it|this|that|there|(?:this|that|the) (?:address|place|property|parcel|lot|spot|location|house|building|point|result|one))(?=\s*(?:in)?\s*[?.!]*$)/i
 
 /** "250 N 5TH ST" -> "250 N 5th St": street words in title case, directions in capitals. */

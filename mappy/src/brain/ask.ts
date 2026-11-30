@@ -209,6 +209,17 @@ export function mentionedLayer (text: string, layers: AskLayer[]): LayerHit | nu
       if (at >= 0 && weight > bestLen) { best = { layer: l, start: at, end: at + form.length + 1 }; bestLen = weight }
     }
   }
+  // "Parcels zoned R-4" on a map with a Zoning layer and a "Multi Zoned Parcel" layer: a word that is another layer's
+  // whole name in another form (zoned, zoning) beats a layer reached only by the last word of its longer name.
+  if (best && bestLen < 100) {
+    const words = t.trim().split(' ')
+    for (const l of layers) {
+      const title = l.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+      if (l === best.layer || title.includes(' ') || title.length < 5) continue
+      const w = words.find(x => x.length >= 5 && x !== title && stem(x) === stem(title) && stem(x).length >= 3)
+      if (w) { const at = t.indexOf(` ${w} `); return { layer: l, start: at, end: at + w.length + 1 } }
+    }
+  }
   if (best) return best
   // "Sales in 2025" for 2025 Sales: every word of a longer name is there, in any order.
   const has = (w: string): number => { for (const f of [w, w.replace(/s$/, ''), w + 's', w.replace(/ies$/, 'y')]) { const at = t.indexOf(` ${f} `); if (at >= 0 && f.length >= 2) return at } return -1 }
@@ -345,6 +356,7 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   // ---- the layer
   let hit = numbered ? null : mentionedLayer(t, layers)
   let layer: AskLayer | null = numbered || (hit ? hit.layer : null)
+  let pickedByWords = false
   if (hit?.words) {
     // The name's words stood apart: each one is taken out, and the mark goes where the first one was.
     let first = true
@@ -385,6 +397,7 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
     const shaped = !!(superlative || stat || counting || rankWords || common)
     if (top < 1 && !ownerRank && shaped && opts.fallback) { layer = layers.find(l => l.key === opts.fallback) || null; if (layer) top = 1 }
     if (!layer || (top < 1 && !ownerRank)) return null
+    pickedByWords = top >= 1 && layer.key !== opts.fallback
   }
   const L = layer as AskLayer
   const fields = L.fields
@@ -434,7 +447,7 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
     const tries = [bw.slice(-3).join(' '), bw.slice(-2).join(' '), bw.slice(-1).join(' ')].filter(Boolean)
     for (const p of tries) { const f = fieldOf(p, 'number'); if (f) return f }
     if (money) return moneyField(fields)
-    if (u) return fieldFor(/^(?:ac|acre)$/.test(u) ? 'acres' : /sq ?ft|square/.test(u) ? 'area' : /^(?:feet|foot|ft|mile|mi)$/.test(u) ? 'length' : /^(?:inch|inche|in)$/.test(u) ? 'diameter' : /years? old|year/.test(unit) ? 'year' : /^bed/.test(u) ? 'bedrooms' : /^bath/.test(u) ? 'bathrooms' : u, fields, 'number')
+    if (u) return fieldFor(/^(?:ac|acre)$/.test(u) ? 'acres' : /sq ?ft|square/.test(u) ? 'area' : /^(?:feet|foot|ft)$/.test(u) && !fieldFor('length', fields, 'number') && fieldFor('height', fields, 'number') ? 'height' : /^(?:feet|foot|ft|mile|mi)$/.test(u) ? 'length' : /^(?:inch|inche|in)$/.test(u) ? 'diameter' : /years? old|year/.test(unit) ? 'year' : /^bed/.test(u) ? 'bedrooms' : /^bath/.test(u) ? 'bathrooms' : u, fields, 'number')
     return null
   }
   const OPS: Array<[string, string, string]> = [
@@ -660,6 +673,9 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   if (kind === 'list' && !clauses.length && !left.length && !/^ (?:which|what|list|show|find|get|give) /.test(` ${input.toLowerCase()} `.replace(/\s+/g, ' '))) return null
   if (kind === 'list' && !clauses.length && !left.length) return null
   const unknown = [...left.filter(w => w.length > 1 && !tagOf(w) && !fieldFor(w, fields) && !ownWords.has(stem(w)) && !THING.test(w)), ...strays]
+  // "How many manholes" on a map with no manhole layer, where another layer merely has a Manhole Number field:
+  // a layer found only through a field's name is not a count of that layer.
+  if (pickedByWords && kind === 'count' && !clauses.length && !unknown.length) return null
   return {
     layer: L.key, kind, clauses,
     field: kind === 'group' ? (stat ? field || undefined : undefined) : field || undefined,
