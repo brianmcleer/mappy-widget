@@ -752,7 +752,10 @@ export class Mind {
     const unread = (a: Ask): boolean => { const e = entries.find(x => x.key === a.layer); return !!e && !schemaOf(live, e).values }
     if (ask ? (ask.unknown.length > 0 || (!!ask.loose && unread(ask))) : (asking && !!why.ungrounded)) {
       const mine = ask ? entries.filter(e => e.key === ask!.layer) : []
-      const need = named ? entries.filter(e => e.key === named.layer.key) : [...mine, ...(last ? [last] : []), ...entries.filter(e => live.isVisible(e) && e !== last)].slice(0, 5)
+      // No layer named: the words may be a value in any of them ("fire stations" in a facilities layer that is off),
+      // so every layer's short lists are read once, the ones in use and on screen first.
+      const rest = entries.filter(e => !mine.includes(e) && e !== last)
+      const need = named ? entries.filter(e => e.key === named.layer.key) : [...mine, ...(last ? [last] : []), ...rest.filter(e => live.isVisible(e)), ...rest.filter(e => !live.isVisible(e))].slice(0, 48)
       try { await Promise.all(need.map(e => loadValues(live, e))) } catch (e) { }
       schemas = entries.map(e => schemaOf(live, e))
       ask = read()
@@ -799,7 +802,29 @@ export class Mind {
     }
     // A field asked about with nothing to narrow it ("what are the land uses") is its list of values; anything vaguer is not a data question.
     if (ask.kind === 'attr' && !ask.clauses.length) { if (!/^(?:what|which)\b/i.test(raw)) return null; ask.kind = 'distinct' }
-    return await this.answerAsk(ask, entry)
+    const first = await this.answerAsk(ask, entry)
+    // Nothing there, and no layer was named: the same words may be a value in another layer (a "Fire Station"
+    // code that a parks layer allows but never uses, and a facilities layer that has them). The next layers get a turn.
+    if (!named && ask.clauses.length && first.mood === 'think' && /^No /.test(first.text)) {
+      const tried = new Set<string>([entry.key])
+      try { await Promise.all(entries.filter(e => e.key !== entry.key).slice(0, 48).map(e => loadValues(live, e))) } catch (e) { }
+      schemas = entries.map(e => schemaOf(live, e))
+      for (let turn = 0; turn < 3; turn++) {
+        let next: Ask | null = null
+        try { next = readAsk(raw, schemas.filter(x => !tried.has(x.key)), { why: {} }) } catch (e) { next = null }
+        const e2 = next ? entries.find(e => e.key === next!.layer) : null
+        // Words the first reading already used ("station" in its "Fire Station") are part of the same thing here ("FIRE"), not a new filter.
+        const usedBefore = new Set(ask.clauses.map(c => c.said).join(' ').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(w => w.replace(/ies$/, 'y').replace(/(?:es|s)$/, '')))
+        if (next) next.unknown = next.unknown.filter(w => !usedBefore.has(w.toLowerCase().replace(/ies$/, 'y').replace(/(?:es|s)$/, '')))
+        if (!next || !e2 || next.unknown.length || !next.clauses.length) break
+        tried.add(e2.key)
+        const again = await this.answerAsk(next, e2)
+        if (!(again.mood === 'think' && /^No /.test(again.text)) && again.mood !== 'confused') return again
+      }
+      // Leave things as the first answer had them.
+      this.lastLayer = entry.path
+    }
+    return first
   }
 
   private async answerAsk (ask: Ask, entry: LayerEntry, scope?: Scope): Promise<Reply> {

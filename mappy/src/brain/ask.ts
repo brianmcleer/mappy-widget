@@ -476,12 +476,20 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
       for (let i = 0; i + n <= words.length && !best; i++) {
         const gram = words.slice(i, i + n)
         if (gram.includes('¦') || gram.every(w => STOP.has(w)) || gram.some(w => tagOf(w))) continue
+        // The layer's own word said again ("which parks are school parks") names the layer, not its "Park" type.
+        if (n === 1 && (hit || numbered) && ownWords.has(stem(gram[0]))) continue
         const key = nk(gram.join(' '))
         if (key.length < 2) continue
         const cands: Array<{ f: QueryField, v: { label: string, stored: any } }> = []
-        for (const f of textFields) for (const v of knownValues(L, f)) { const vk = nk(v.label); if (vk === key || (key.length > 3 && (vk === key.replace(/s$/, '') || vk + 's' === key)) || nk(String(v.stored)) === key) cands.push({ f, v }) }
+        for (const f of textFields) for (const v of knownValues(L, f)) { const vk = nk(v.label); if (vk === key || (key.length > 3 && (vk === key.replace(/s$/, '') || vk + 's' === key || vk === key.replace(/ies$/, 'y') || vk === key.replace(/es$/, ''))) || nk(String(v.stored)) === key) cands.push({ f, v }) }
         // A near miss on a longer value is a typo ("servce", "comercial"), read as the value.
         if (!cands.length && key.length >= 6) for (const f of textFields) for (const v of knownValues(L, f)) { const vk = nk(v.label); if (Math.abs(vk.length - key.length) <= 1 && vk[0] === key[0] && near1(vk, key)) cands.push({ f, v }) }
+        // Two words or more that end one value and no other ("post offices" for US POST OFFICE).
+        if (!cands.length && n >= 2 && key.length >= 6) {
+          const tails: Array<{ f: QueryField, v: { label: string, stored: any } }> = []
+          for (const f of textFields) for (const v of knownValues(L, f)) { const vk = nk(v.label); if (vk.length > key.length - 1 && (vk.endsWith(key) || vk.endsWith(key.replace(/s$/, '')) || vk.endsWith(key.replace(/ies$/, 'y')))) tails.push({ f, v }) }
+          if (tails.length === 1) cands.push(tails[0])
+        }
         if (!cands.length) continue
         // The same word in two fields: the field named next to it wins ("zoned commercial", "commercial use").
         const near = [words[i - 1], words[i - 2], words[i + n], words[i + n + 1]].filter(Boolean)
@@ -500,6 +508,8 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
     list.push({ ...best.v, not }); byField.set(best.f, list)
     // Take the value out, and the field's own word beside it ("zoned", "status", "use").
     words2.splice(best.from, best.n, '¦')
+    // The everyday noun right after a kind ("police stations", "post offices", "boat ramps") goes with it.
+    if (words2[best.from + 1] && /^(?:stations?|offices?|departments?|depts?|buildings?|cent(?:er|re)s?|facilit(?:y|ies)|branch(?:es)?|sites?|locations?|places?|areas?|lots?|ramps?|courses?|stores?|shops?|type|types|kind|kinds)$/.test(words2[best.from + 1])) words2[best.from + 1] = ''
     for (const at of [best.from - 1, best.from + 1]) if (words2[at] && words2[at] !== '¦' && fieldFor(words2[at], [best.f]) && !/^\d/.test(words2[at])) words2[at] = ''
     t = ` ${words2.filter(Boolean).join(' ')} `
   }
