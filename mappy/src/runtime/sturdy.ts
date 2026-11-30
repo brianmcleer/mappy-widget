@@ -120,7 +120,7 @@ export function harden<T extends object> (layer: T): T {
   const oid = (): string => String(t.objectIdField || (t.fields || []).find((f: any) => /oid/i.test(String(f.type || '')))?.name || '')
   const start = (q: any): any => q || (typeof t.createQuery === 'function' ? t.createQuery() : { where: t.definitionExpression || '1=1' })
   /** Plain rows; the original error comes back when even that is cut short or refused. */
-  const rows = async (q: any, fields: string[], geometry: boolean, why: any, opts?: any): Promise<any> => {
+  const rows = async (q: any, fields: string[], geometry: boolean, why: any, opts?: any, paging = true): Promise<any> => {
     let res: any
     try { res = await rawFeatures(plain(q, fields, geometry), opts) } catch (e) { throw why }
     if (!res || !Array.isArray(res.features)) throw why
@@ -128,7 +128,7 @@ export function harden<T extends object> (layer: T): T {
     // More rows than one answer holds: the rest is read a page at a time, when the service pages
     // and the layer is not enormous. Shapes for a whole big layer are too much to carry.
     const size = res.features.length
-    if (geometry || !size) throw why
+    if (geometry || !size || !paging) throw why
     const all: any[] = res.features.slice()
     for (let page = 1; page < MAX_PAGES; page++) {
       const p = plain(q, fields, false)
@@ -172,7 +172,9 @@ export function harden<T extends object> (layer: T): T {
         const wanted: string[] = Array.isArray(q.outFields) && q.outFields.length ? q.outFields : ['*']
         const sortOn = (q.orderByFields || []).map((o: string) => String(o).trim().replace(/\s+(?:ASC|DESC)$/i, ''))
         const fields = wanted.includes('*') ? ['*'] : Array.from(new Set<string>([...wanted, ...sortOn]))
-        const res = await rows(q, fields, q.returnGeometry !== false, why, opts)
+        // A list, a sort or a set of distinct values is only worked out here when the whole layer fits in one answer:
+        // reading a big layer page by page is kept for counts and totals, which are worth it.
+        const res = await rows(q, fields, q.returnGeometry !== false, why, opts, false)
         let list: any[] = res.features
         if (q.returnDistinctValues) { const seen = new Set<string>(); list = list.filter(f => { const k = JSON.stringify(wanted.map(w => attrs(f)[w] ?? null)); if (seen.has(k)) return false; seen.add(k); return true }) }
         list = sortRows(list, q.orderByFields)

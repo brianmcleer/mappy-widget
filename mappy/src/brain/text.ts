@@ -218,3 +218,21 @@ export function hash (s: string): string {
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) }
   return (h >>> 0).toString(36)
 }
+
+/**
+ * Notes written for whoever maintains a widget, not for the person using it: what was deprecated,
+ * which module moved where, version histories. A README mixes both kinds; these never make a good
+ * answer to "how do I...".
+ */
+export function developerNote (heading: string, text: string): boolean {
+  const h = String(heading || '')
+  if (/\b(?:moved to|migrat|deprecat|refactor|internals?|architecture|implementation|under the hood|technical|for developers|developer notes?|release notes?|what changed|breaking)\b|\(\s*(?:since|moved|removed|added|changed) [^)]*\d+\.\d+/i.test(h)) return true
+  const t = String(text || '')
+  const marks = [
+    /\bdeprecated\b/i, /\b(?:Maps|JavaScript) SDK\b|\bJS API\b/i, /\bjimu-[a-z]+\b/, /\bimport ['"{]/, /\b(?:npm|pnpm|yarn|webpack|tsconfig|eslint)\b/i,
+    /\besri\/[a-zA-Z]/, /\bmanifest\.json\b|\bconfig\.json\b/i, /\b(?:widget|component) class(?:es)?\b/i, /\bexternali[sz]es?\b/i,
+    /\b(?:since|as of|in|from) v?\d+\.\d+\.\d+\b/i, /\b(?:useEffect|useState|props|TypeScript|React\.)\b/, /\bregistered through\b|\bdepends on\b.*\b(?:module|package|library)\b/i,
+    /\b[A-Z][a-z]+[A-Z][A-Za-z]+\d?[A-Z]?\b.*\b[A-Z][a-z]+[A-Z][A-Za-z]+\b/
+  ]
+  return marks.filter(m => m.test(t)).length >= 2
+}

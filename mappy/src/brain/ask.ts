@@ -17,6 +17,8 @@ import type { QueryField } from './analysis'
 export interface AskLayer {
   key: string
   title: string
+  /** Other names people use for it ("Parcels" for a layer titled for its service). */
+  aka?: string[]
   /** The groups it sits in and its own name, "Schools > Attendance Areas > Elementary". Their words are not filters. */
   path?: string
   fields: QueryField[]
@@ -181,6 +183,7 @@ export function mentionedLayer (text: string, layers: AskLayer[]): LayerHit | nu
     const title = l.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
     if (!title) continue
     const forms = new Set<string>([title, title.replace(/s$/, ''), title.replace(/ies$/, 'y'), title + 's'])
+    for (const a of l.aka || []) { const x = a.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); if (x) { forms.add(x); forms.add(x.replace(/s$/, '')); forms.add(x.replace(/ies$/, 'y')) } }
     const last = tail(l)
     // "hydrants" for Fire Hydrants, when no other layer ends the same way.
     if (last !== title && last.length >= 4 && tailCount.get(stem(last)) === 1) { forms.add(last); forms.add(last.replace(/s$/, '')); forms.add(last + 's') }

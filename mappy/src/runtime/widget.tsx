@@ -47,6 +47,7 @@ import { McpClient } from './mcp'
 import type { McpPort } from '../brain/mcpTools'
 import { helperMode, assistantPort } from '../brain/handoff'
 import { placeTargets, parcelLayerIds } from '../brain/sendPlace'
+import { developerNote } from '../brain/text'
 import type { AssistantPort } from '../brain/handoff'
 import { configuredGeocoders } from '../brain/addresses'
 import { useDesktopWindow } from './desktop'
@@ -192,7 +193,8 @@ export default function Widget (props: Props): any {
   const index = React.useMemo(() => {
     const docs: Doc[] = []
     docs.push(...extracted.docs)
-    if (brain?.docs) docs.push(...brain.docs.filter(d => !d.layer || !seen || seen.has(d.layer)))
+    // A brain built before developer notes were left out of widget help may still hold some: they are dropped here.
+    if (brain?.docs) docs.push(...brain.docs.filter(d => (!d.layer || !seen || seen.has(d.layer)) && !(d.kind === 'doc' && d.src === 'folder' && developerNote(String(d.title || '').split(': ').slice(1).join(': '), d.text))))
     if (live.ready) docs.push(...live.docs())
     docs.push(...feedDocs(feed))
     docs.push(...adminDocs(faq, cfg.notes))

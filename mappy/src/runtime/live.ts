@@ -295,8 +295,16 @@ export class LiveMap {
 
   private urlOfEntry (e: LayerEntry): string { try { return String(this.target(e)?.url && e.sublayer ? this.target(e).url : (this.urlOf(e.layer) || '')) } catch (err) { return '' } }
 
+  /**
+   * What to call a layer in a sentence. The parcel layer the builder named (or another widget uses) is
+   * often titled for its service ("Report service - Parcel Owner Mailing"); in an answer it is "Parcels".
+   */
+  nameOf (e: LayerEntry): string {
+    return this.parcelRank(e) < 9 && !/^(?:tax )?(?:parcels?|lots?|propert(?:y|ies))$/i.test(e.title.trim()) && e.title.trim().split(/\s+/).length > 2 ? 'Parcels' : e.title
+  }
+
   /** 0: the builder's choice. 1: a layer another widget uses for parcels. 9: neither. */
-  private parcelRank (e: LayerEntry): number {
+  parcelRank (e: LayerEntry): number {
     const pick = this.parcelPick
     if (pick) {
       if (/^https?:\/\//i.test(pick)) { if (sameUrl(this.urlOfEntry(e), pick)) return 0 } else if (flat(e.title) === flat(pick) || flat(e.path) === flat(pick)) return 0

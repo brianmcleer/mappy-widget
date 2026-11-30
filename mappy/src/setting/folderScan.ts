@@ -25,6 +25,8 @@ import { clip, hash } from '../brain/text'
 import { htmlSections, mdSections, stripMd, chunk, guideDocs } from '../brain/guides'
 import { customWidgetFolders } from './deepScan'
 
+import { developerNote } from '../brain/text'
+
 const README_KEEP = /(overview|feature|usage|using|use|how|configur|setting|option|tip|faq|help|what|work|guide|step|tool|button|mode)/i
 const README_DROP = /(install|setup|set up|requirement|licen|troubleshoot.*duplicated|telemetry|credit|locali[sz]ation|visual studio|editor|typescript|changelog|build|publish|contribut|feedback|release|develop|deploy|version|bridge)/i
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.vs', '.git', '.vscode', 'i18n', 'backup', 'Claude outputs', 'tests', '__tests__', 'coverage'])
@@ -161,6 +163,8 @@ export async function scanHelpFolder (onLog: (msg: string) => void): Promise<Fol
 
 function pushChunks (docs: Doc[], folder: string, label: string, heading: string, body: string, keys: string, actions?: MappyAction[]): void {
   const clean = stripMd(body)
+  // Notes for whoever maintains the widget are not help for the person using it.
+  if (developerNote(heading, clean)) return
   chunk(clean, 850).slice(0, 6).forEach((p, i, all) => {
     docs.push({
       id: 'fdoc:' + folder + ':' + hash(heading + i),

@@ -1578,6 +1578,11 @@ export class Mind {
       }
     }
     if (pq.kind === 'at') {
+      // "What is at 250 Main St", "tell me about it": everything the map's layers say about the spot, the parcel first.
+      if (!serverOn && !pq.thing && !pq.field && !pq.yesNo && !fromPopup && /\bwhat(?:'s|s| is)? (?:at|here|there|on|located at)\b|\b(?:tell me|know|info(?:rmation)?|details?) (?:about|on|for)\b|^about\b|\bwhat can you tell me\b/i.test(q)) {
+        const here = await this.whatsAt(pq, spotLabel)
+        if (here && here.mood !== 'think') { this.rememberPlaceQuestion(pq); return here }
+      }
       const local = await this.answerAtFromMap(pq, spotLabel, !serverOn, fromPopup, q)
       if (local) { if (!['confused', 'think'].includes(local.mood || '')) this.rememberPlaceQuestion(pq); return local }
       // "What is at 250 Main St" with no server report: what the map's own layers say about the spot.
@@ -1696,15 +1701,16 @@ export class Mind {
     this.lastResults = results
     try { await live.showPlaces(origin, rows.map(r => r.latLon), { line: !within && rows.length > 0 }) } catch (err) { }
     const first = rows[0]
+    const kind = live.nameOf(e)
     // The list is cut at a handful; the count is not. "37 trees", not "10+".
     let total: number | null = rows.length < limit ? rows.length : null
     if (within && total === null) total = await live.countNear(e, origin, pq.feet || 500)
     const many = total !== null && total > rows.length
     const text = within
       ? total !== null
-        ? `**${total.toLocaleString()} ${total === 1 ? e.title.replace(/s$/i, '') : e.title}** ${total === 1 ? 'is' : 'are'} within ${ft(pq.feet || 500)} of ${where}${many ? `. Here are the nearest ${rows.length}.` : rows.length > 1 ? ', nearest first.' : '.'}`
-        : `**${rows.length}+ ${e.title}** within ${ft(pq.feet || 500)} of ${where}, nearest first.`
-      : `The closest **${e.title.replace(/s$/i, '')}** to ${where} is **${name(first.graphic)}**, ${first.feet < 1 ? 'right there' : ft(first.feet) + ' away'}${rows.length > 1 ? `; then ${rows.slice(1, 3).map(r => `${name(r.graphic)} (${ft(r.feet)})`).join(', ')}` : ''}.`
+        ? `**${total.toLocaleString()} ${total === 1 ? kind.replace(/s$/i, '') : kind}** ${total === 1 ? 'is' : 'are'} within ${ft(pq.feet || 500)} of ${where}${many ? `. Here are the nearest ${rows.length}.` : rows.length > 1 ? ', nearest first.' : '.'}`
+        : `**${rows.length}+ ${kind}** within ${ft(pq.feet || 500)} of ${where}, nearest first.`
+      : `The closest **${kind.replace(/s$/i, '')}** to ${where} is **${name(first.graphic)}**, ${first.feet < 1 ? 'right there' : ft(first.feet) + ' away'}${rows.length > 1 ? `; then ${rows.slice(1, 3).map(r => `${name(r.graphic)} (${ft(r.feet)})`).join(', ')}` : ''}.`
     this.lastLayer = e.path
     return {
       text, mood: 'checking', results, sources: [{ title: e.title, detail: `Live layer query by distance from ${where}` }],

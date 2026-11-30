@@ -23,7 +23,8 @@ const hidden = (f: any): boolean => /geometry|blob|raster|xml|oid|global-?id/i.t
 /** What the reader needs to know about a layer, with whatever values have been read so far. */
 export function schemaOf (live: LiveMap, e: LayerEntry): AskLayer {
   const t = live.target(e)
-  return { key: e.key, title: e.title, path: e.path, fields: Array.from(t?.fields || []) as QueryField[], values: (t && VALUES.get(t)) || undefined, displayField: t?.displayField, isTable: e.isTable }
+  const said = live.nameOf ? live.nameOf(e) : e.title
+  return { key: e.key, title: e.title, aka: said !== e.title ? [said] : undefined, path: e.path, fields: Array.from(t?.fields || []) as QueryField[], values: (t && VALUES.get(t)) || undefined, displayField: t?.displayField, isTable: e.isTable }
 }
 
 /** Reads the distinct values of a layer's short text fields, once. Fields with many values (names, addresses) are left as free text. */
@@ -232,7 +233,7 @@ export async function runAsk (live: LiveMap, entry: LayerEntry, ask: Ask, max: n
   const full = where ? `(${base}) AND (${where})` : base
   // A scope is a place the question is limited to ("within 300 ft of 250 Oak St"); the layer handed in already applies it to every query.
   const said = [askSaid(ask), scope?.said].filter(Boolean).join(', ')
-  const noun = nounOf(entry.title)
+  const noun = nounOf(live.nameOf ? live.nameOf(entry) : entry.title)
   const n = (count: number): string => `**${count.toLocaleString()}** ${count === 1 ? noun.one : noun.many}`
   const source = { title: entry.title, detail: `Live layer query${said ? ` · ${said}` : ''} · ${new Date().toLocaleTimeString()}` }
   const read = said ? ` (${said})` : ''
