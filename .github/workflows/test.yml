@@ -27,6 +27,7 @@ jobs:
           node tests/esri-mcp.cjs
           node tests/spatial.cjs
           node tests/send-place.cjs
+          node tests/sturdy.cjs
       - name: Phrase test set
         run: node language/build.mjs --check
       - name: Knowledge feed is current

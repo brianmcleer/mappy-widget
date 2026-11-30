@@ -491,6 +491,21 @@ export default function Widget (props: Props): any {
 
   const handlePoint = (r: any) => { if (r && typeof r === 'object' && typeof r.getBoundingClientRect === 'function') pointAt(r) }
 
+  // For checking him in a development build (localhost only): window.__mappyAsk('question') asks and gives back the reply as data.
+  React.useEffect(() => {
+    if (!/^(?:localhost|127\.0\.0\.1)$/.test(window.location.hostname)) return
+    const w: any = window
+    w.__mappyAsk = async (text: string) => {
+      const t0 = Date.now()
+      let r: any
+      try { r = await mind.respond(String(text)) } catch (e) { return { error: String((e as any)?.message || e), stack: String((e as any)?.stack || '').slice(0, 600) } }
+      try { say(r.text, r) } catch (e) { }
+      return { text: r.text, mood: r.mood, ms: Date.now() - t0, actions: (r.actions || []).map((a: any) => a.label), suggest: r.suggest, table: r.table ? { columns: r.table.columns, rows: r.table.rows.length, first: r.table.rows[0] } : undefined, chart: r.chart ? (r.chart.bars || r.chart.rows || []).length || true : undefined, list: r.list ? r.list.length : undefined, results: r.results ? r.results.length : undefined, save: r.save ? r.save.name : undefined, sources: (r.sources || []).map((x: any) => x.title) }
+    }
+    w.__mappy = { mind, live }
+    return () => { try { delete w.__mappyAsk; delete w.__mappy } catch (e) { } }
+  }, [mind, say, live])
+
   const ask = React.useCallback(async (text: string, shown?: string) => {
     if (busyRef.current) return
     busyRef.current = true

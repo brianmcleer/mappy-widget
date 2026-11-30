@@ -27,6 +27,7 @@ import type { LayerListBridge } from './layerList'
 /** The same service layer, whatever the letter case or a trailing slash. */
 function sameUrl (a: string, b: string): boolean { const n = (u: string) => String(u || '').trim().replace(/\/+$/, '').replace(/^http:/i, 'https:').toLowerCase(); return !!a && !!b && n(a) === n(b) }
 import { fieldLabel } from '../brain/fields'
+import { harden } from './sturdy'
 
 export interface LayerEntry {
   key: string
@@ -412,7 +413,8 @@ export class LiveMap {
     return out
   }
 
-  target (e: LayerEntry): any { return e.sublayer || e.layer }
+  /** The layer to ask or switch. It is made sturdy on the way out: a service that refuses counts, totals or paging is still answered from its plain rows. */
+  target (e: LayerEntry): any { return harden(e.sublayer || e.layer) }
 
   children (e: LayerEntry, all?: LayerEntry[]): LayerEntry[] {
     if (!e.isGroup) return []

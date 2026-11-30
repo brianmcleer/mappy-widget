@@ -2152,7 +2152,7 @@ export class Mind {
     }
     // A named kind of layer the map does not have ("what zoning is this in" on a utilities map): say so rather than guess.
     if (!entries.length && thing && !parcelish && only) {
-      return { text: `This map has no **${thing}** layer, so I cannot answer that here. ${this.ctx.place?.website ? `The ${this.org()} website may have it.` : ''}`.trim(), mood: 'think', suggest: ['What layers are on?', 'List layers'] }
+      return { text: `This map has no **${thing}** layer, so I cannot answer that here. ${this.ctx.place?.website ? `${this.orgOwn()} website may have it.` : ''}`.trim(), mood: 'think', suggest: ['What layers are on?', 'List layers'] }
     }
     if (!entries.length || (!thing && !only && !g)) return null
     const spot = g ? { at: (() => { const ll = this.recentPlace(); return ll ? [ll.lat, ll.lon] as [number, number] : this.mapContext()?.center })(), label: spotLabel || 'this feature', location: undefined } : await this.pointFor(pq, spotLabel)
@@ -4078,6 +4078,8 @@ export class Mind {
   /** A question the map cannot answer, with the app's own link for it when there is one. */
   /** The organization, for wording: "the City" unless the app says otherwise. */
   private org (): string { return (this.ctx.place?.org || '').trim() || 'the City' }
+  /** "The City's", "Mesa County's": the organization owning something, at the start of a sentence. */
+  private orgOwn (): string { const o = this.org(); return o.charAt(0).toUpperCase() + o.slice(1) + (/s$/i.test(o) ? "'" : "'s") }
 
   private asideReply (raw: string, aside: { topic: string, text: string, suggest?: string[] }): Reply | null {
     // The app author's own answer or link wins over the stock reply.
