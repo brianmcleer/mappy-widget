@@ -1580,6 +1580,11 @@ export class Mind {
     if (pq.kind === 'at') {
       const local = await this.answerAtFromMap(pq, spotLabel, !serverOn, fromPopup, q)
       if (local) { if (!['confused', 'think'].includes(local.mood || '')) this.rememberPlaceQuestion(pq); return local }
+      // "What is at 250 Main St" with no server report: what the map's own layers say about the spot.
+      if (!serverOn && !pq.thing && !pq.field && !pq.yesNo) {
+        const here = await this.whatsAt(pq, spotLabel)
+        if (here) { this.rememberPlaceQuestion(pq); return here }
+      }
     }
     // "Closest hydrant to ...", "hydrants within 500 ft of ...": from the app's own layers when
     // there is no server, or the server has no tool for it (Esri's Location Services, say).
@@ -2135,7 +2140,8 @@ export class Mind {
     }
     if (best.score <= -3) return { value: '', field: '' }
     // A second value worth saying: about the thing too, short, and not the same words again.
-    const also = second.score >= 5 && second.score >= best.score - 4 && second.value.length <= 40 && flat(second.value) !== flat(best.value) && !flat(best.value).includes(flat(second.value)) ? second.value : undefined
+    const plainNumber = (v: string): boolean => /^-?[\d.,]+$/.test(v)
+    const also = second.score >= 5 && second.score >= best.score - 4 && second.value.length <= 40 && !plainNumber(second.value) && !plainNumber(best.value) && flat(second.value) !== flat(best.value) && !flat(best.value).includes(flat(second.value)) ? second.value : undefined
     return { value: best.value, field: best.field, also }
   }
 
@@ -2826,6 +2832,50 @@ export class Mind {
     const place = await this.locate(words)
     if (place) return fromPlace(place.at, place.label)
     return read.notify ? { text: `I could not find “${clip(words, 60)}” as a place or as something on this map.`, mood: 'confused' } : null
+  }
+
+  /**
+   * "What is at 250 Main St", "what is here": every area layer in the map asked about the one spot,
+   * the parcel first. One line per layer that has something there.
+   */
+  private async whatsAt (pq: PlaceQuestion, spotLabel: string): Promise<Reply | null> {
+    const live = this.ctx.live
+    if (!live.view) return null
+    const spot = await this.pointFor(pq, spotLabel)
+    if (!spot || !spot.at) return null
+    const ll = Array.isArray(spot.at) ? spot.at as [number, number] : this.toLatLon(spot.at)
+    const parcels = live.parcelLayers()
+    const areas = live.entries().filter(e => !e.isGroup && !e.isTable && !parcels.includes(e) && live.canAsk(e) && /polygon/i.test(String(live.target(e)?.geometryType || '')) && typeof live.target(e)?.queryFeatures === 'function').slice(0, 24)
+    const lines: string[] = []
+    let shown: { entry: LayerEntry, g: any, label: string } | null = null
+    // The parcel: who owns it, its number and size.
+    for (const e of parcels.slice(0, 2)) {
+      let g: any = null
+      try { g = await live.featureAt(e, spot.at, true) } catch (err) { g = null }
+      if (!g) continue
+      const f = this.parcelFacts(g, e)
+      const bits = [f.owner && `owned by **${f.owner}**`, f.number && `parcel ${f.number}`, f.acres && `${f.acres} acres`].filter(Boolean)
+      if (bits.length) lines.push(`- Parcel: ${bits.join(', ')}`)
+      shown = { entry: e, g, label: f.label }
+      break
+    }
+    const found = await Promise.all(areas.map(async e => { try { return { e, gs: await live.featuresAt(e, spot.at, 3) } } catch (err) { return { e, gs: [] as any[] } } }))
+    for (const { e, gs } of found) {
+      if (!gs.length || lines.length >= 14) continue
+      const vals = gs.map(g => this.answerField(e, g, e.title)).filter(a => a.value).map(a => a.also ? `**${a.value}** (${a.also})` : `**${a.value}**`)
+      const uniq = Array.from(new Set(vals))
+      lines.push(`- ${e.title}: ${uniq.length ? listOf(uniq.slice(0, 3)) : 'yes, inside one'}`)
+      if (!shown) shown = { entry: e, g: gs[0], label: e.title }
+    }
+    if (!lines.length) return { text: `I found ${spot.label}, but none of this map's area layers has anything at that spot.`, mood: 'think', suggest: ['What layers are there?'] }
+    if (ll) this.lastPlace = { label: spot.label, lat: ll[0], lon: ll[1], at: Date.now() }
+    try { if (shown) await live.show({ entry: shown.entry, graphic: shown.g, label: shown.label, detail: '' }); if (spot.location || !Array.isArray(spot.at)) await live.pin(spot.location || spot.at) } catch (err) { }
+    return {
+      text: `What this map knows about **${spot.label}**:\n${lines.join('\n')}`,
+      mood: 'pleased',
+      sources: [{ title: 'Layers in this app', detail: `${lines.length} layer${lines.length === 1 ? '' : 's'} have something at that spot` }],
+      suggest: [`Closest park to ${pq.place || 'here'}`]
+    }
   }
 
   /** The biggest or smallest areas of a layer, measured from their shapes: for layers with no size field, or one that is empty. */
