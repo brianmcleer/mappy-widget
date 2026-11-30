@@ -81,7 +81,7 @@ import type { AskLayer } from '../brain/ask'
 import type { QueryField } from '../brain/analysis'
 import type { Ask } from '../brain/ask'
 import { numericField, sizeField } from '../brain/analysis'
-import { lineLength, rankLines, rankAreas, shapeAcres, schemaOf, loadValues, runAsk, probeText } from './ask'
+import { lineLength, totalLength, sayValue, rankLines, rankAreas, shapeAcres, schemaOf, loadValues, runAsk, probeText } from './ask'
 import { placeKin } from '../brain/ask'
 import { parseCare, contactActions, contactText, stuckLine, readMisses, addMiss, missesText, missesMail, missesCsv, maskNumbers, worthKeeping, privacyText } from '../brain/care'
 import type { Contact, Miss } from '../brain/care'
@@ -720,6 +720,47 @@ export class Mind {
   private async dataQuestion (raw: string, intent: string, only?: Array<Ask['kind']>): Promise<Reply | null> {
     const live = this.ctx.live
     if (!this.ctx.featureSearch || !live.ready || /^__/.test(raw)) return null
+    // "Who maintains the traffic signals", "who owns the street lights": a layer that says so in a field, counted by it.
+    {
+      const who = only ? null : raw.trim().match(/^who\s+(maintains|owns|keeps up|operates|runs|manages|is responsible for|takes care of|installed|inspects)\s+(?:the\s+|all the\s+)?(.{3,50}?)[?.!]*$/i)
+      if (who) {
+        const all = live.entries().filter(e => !e.isGroup && typeof live.target(e)?.queryFeatures === 'function')
+        const hit = mentionedLayer(who[2], all.map(e => schemaOf(live, e)))
+        const e = hit && !hit.words ? all.find(x => x.key === hit.layer.key) : null
+        const rest = hit ? ` ${flat(who[2])} `.replace(` ${` ${who[2].toLowerCase().replace(/[^a-z0-9$%.<>=+-]+/g, ' ')} `.slice(hit.start, hit.end).trim()} `, ' ').trim() : 'x'
+        if (e && !rest) {
+          const fs = schemaOf(live, e).fields
+          const word = /own/i.test(who[1]) ? ['owner', 'owned by'] : /install/i.test(who[1]) ? ['installed by'] : /inspect/i.test(who[1]) ? ['inspected by', 'inspector'] : ['maintained by', 'maintenance', 'maintainer', 'managed by', 'operator', 'operated by', 'responsible', 'agency', 'owner']
+          const f = word.map(w => fieldFor(w, fs)).find(x => x && !numericField(x)) || null
+          if (f) return await this.answerAsk({ layer: e.key, kind: 'group', clauses: [], group: f, order: 'desc', limit: 8, unknown: [] }, e)
+        }
+      }
+    }
+    // "Is Patterson Rd a truck route", "is North Ave a snow route": the name looked for in the layer, yes or no.
+    {
+      const isA = only ? null : raw.trim().match(/^(?:is|are)\s+(.{3,40}?)\s+(?:an?|on an?|on the|part of (?:an?|the)|one of the|in the list of|among the)\s+(.{3,40}?)[?.!]*$/i)
+      if (isA && !/^\d+\s/.test(isA[1]) && !/^(?:there|it|this|that|he|she|they)$/i.test(isA[1])) {
+        const all = live.entries().filter(e => !e.isGroup && typeof live.target(e)?.queryFeatures === 'function')
+        const hit = mentionedLayer(isA[2], all.map(e => schemaOf(live, e)))
+        const e = hit && !hit.words ? all.find(x => x.key === hit.layer.key) : null
+        const whole = e && [flat(e.title), flat(e.title).replace(/s$/, ''), flat(live.nameOf(e)), flat(live.nameOf(e)).replace(/s$/, '')].includes(flat(isA[2]))
+        if (e && whole && live.canAsk(e)) {
+          const name = isA[1].replace(/^the\s+/i, '').trim()
+          const SHORT = /\s+(?:st|street|ave|avenue|rd|road|dr|drive|blvd|boulevard|ln|lane|ct|court|pl|place|hwy|highway|pkwy|parkway|way|trl|trail|cir|circle)\.?$/i
+          let found: Awaited<ReturnType<typeof probeText>> = null
+          for (const tryName of [name, SHORT.test(name) ? name.replace(SHORT, '') : '']) {
+            if (!tryName || found) continue
+            try { found = await probeText(live, e, tryName, '') } catch (err) { found = null }
+          }
+          const one = live.nameOf(e).toLowerCase().replace(/s$/, '')
+          if (!found) return { text: `**No.** I do not see “${name}” in **${e.title}**.`, mood: 'think', sources: [{ title: e.title, detail: 'Looked for the name in the layer' }], suggest: [`List ${e.title}`] }
+          const listed = await this.answerAsk({ layer: e.key, kind: 'list', clauses: [found], unknown: [] }, e)
+          const n = Number(((listed.text.match(/\*\*([\d,]+)\*\*/) || [])[1] || '1').replace(/,/g, ''))
+          return { ...listed, text: `**Yes.** ${name.replace(/\b[a-z]/g, c => c.toUpperCase())} is in **${e.title}**${n > 1 ? `, on ${n.toLocaleString()} pieces of it` : ''} (${found.said}).${SHORT.test(name) && !new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(found.said) ? ` I matched the name without its street type, so check it is the right one.` : ''}`, mood: 'pleased' }
+          void one
+        }
+      }
+    }
     if (['layerOff', 'allOff', 'allOn', 'pan', 'close', 'basemap', 'opacity', 'opacityStep', 'mapFilter', 'mapUnfilter', 'mapFilters', 'saveView', 'listViews', 'deleteView', 'undo', 'redo', 'help', 'tour', 'listLayers', 'listWidgets', 'mapSummary', 'diagnostics', 'compareLayers', 'difference', 'density', 'fields', 'dataInfo', 'dataIdeas', 'layerDiagnosis', 'whichLayer', 'hasLayer', 'styleAsk', 'labels', 'download', 'pin', 'locateMe', 'whereami', 'scale', 'scaleInfo', 'rotate', 'threeD', 'home', 'goBack', 'preset', 'listPresets', 'favorites', 'reveal', 'solo'].includes(intent)) return null
     if (/\b(?:in chat|table)\b/i.test(raw)) return null
     let entries = live.entries().filter(e => !e.isGroup && typeof live.target(e)?.queryFeatures === 'function')
@@ -780,6 +821,9 @@ export class Mind {
         const form = forms.find(f => f.length >= 4 && text.includes(` ${f} `))
         if (!form) continue
         const withParent = list.filter(e => { const p = flat(e.parentTitle || ''); return p.length >= 4 && text.includes(` ${p} `) })
+        // One of them sits at the top of the map and the others are copies inside a group: the top one is the layer meant.
+        const depths = list.map(e => e.depth).sort((a, b) => a - b)
+        if (!withParent.length && depths[0] < depths[1]) { const top = list.find(e => e.depth === depths[0])!; entries = entries.filter(e => e === top || !list.includes(e)); break }
         if (withParent.length === 1) {
           const keepOne = withParent[0]
           entries = entries.filter(e => e === keepOne || !list.includes(e))
@@ -909,6 +953,38 @@ export class Mind {
     }
     // "How many miles of trails", "total length of the sewer pipes": the lines found as for "how many", then their lengths added up.
     const milesOf = only ? null : raw.trim().match(/^(?:how many (miles|feet|ft|mi|kilometers|km) of|(?:what is |what's |whats )?(?:the )?total (?:length|miles|mileage|footage|distance) of|how (?:much|long) (?:is|are) (?:all )?(?=the\b.*\b(?:altogether|in total|combined)\b))\s+(?:the\s+)?(.{2,60}?)(?:\s+(?:are there|is there|do (?:we|you) have|exist|altogether|in total|combined))*[?.!]*$/i)
+    if (milesOf && this.groupNamed(milesOf[2])) {
+      // "How many miles of trails" when Trails is a group: each layer's length (its field, or its lines measured), and the total.
+      const group = this.groupNamed(milesOf[2])!
+      const kids = entries.filter(e => !e.isTable && e.ancestors.includes(live.target(group)) && live.canAsk(e) && /line/i.test(String(live.target(e)?.geometryType || ''))).slice(0, 12)
+      const far = (feet: number): string => feet >= 2640 ? `${(feet / 5280) >= 100 ? Math.round(feet / 5280).toLocaleString() : (feet / 5280).toFixed(1)} miles` : `${Math.round(feet).toLocaleString()} ft`
+      const each = await Promise.all(kids.map(async k => {
+        try {
+          const t: any = live.target(k)
+          const f = schemaOf(live, k).fields.find(x => numericField(x) && /\bmiles?\b|length \(?(?:ft|feet)|\bfeet\b|\bft\b/i.test(`${x.name} ${x.alias || ''}`) && !/^shape|code|\bcd\b|_cd$/i.test(x.name))
+          if (f && /^[a-z_][a-z0-9_.]*$/i.test(f.name)) {
+            const q: any = t.createQuery ? t.createQuery() : { where: '1=1' }
+            q.outStatistics = [{ statisticType: 'sum', onStatisticField: f.name, outStatisticFieldName: 'mappy_sum' }]
+            const res: any = await withTimeout(t.queryFeatures(q), 12000)
+            const v = Number((Array.from(res?.features || [])[0] as any)?.attributes?.mappy_sum)
+            if (Number.isFinite(v) && v > 0) return { k, feet: /mile/i.test(`${f.name} ${f.alias || ''}`) ? v * 5280 : v, how: fieldLabel(f), capped: false }
+          }
+          const m = await totalLength(live, k, '', 6)
+          return m ? { k, feet: m.feet, how: 'measured', capped: m.capped } : null
+        } catch (err) { return null }
+      }))
+      const got = each.filter(Boolean) as Array<{ k: LayerEntry, feet: number, how: string, capped: boolean }>
+      if (got.length) {
+        const total = got.reduce((a, b) => a + b.feet, 0)
+        const measured = got.some(x => x.how === 'measured'); const capped = got.some(x => x.capped)
+        this.lastLayer = group.path
+        return {
+          text: `**${group.title}** add up to about **${far(total)}** across ${got.length} layer${got.length === 1 ? '' : 's'}.${got.length < kids.length ? ` ${kids.length - got.length} could not be read.` : ''}${capped ? ' Some layers have more lines than I could read, so the real length is longer.' : ''}${measured ? ' Lengths with no field were measured along the lines, so treat this as an estimate.' : ''} Layers in a group can overlap.`,
+          mood: 'pleased', sources: [{ title: group.title, detail: 'Each layer added up' }],
+          table: { columns: [group.title, 'Length'], rows: got.map(x => [x.k.title, far(x.feet)]) }
+        }
+      }
+    }
     if (milesOf) {
       const before = this.lastAskAt; const keep = { ask: this.lastAsk, reply: this.lastAskReply, layer: this.lastLayer, results: this.lastResults }
       let inner: Reply | null = null
@@ -928,7 +1004,7 @@ export class Mind {
           return total
         }
         let measured: Awaited<ReturnType<typeof lineLength>> = null
-        try { measured = await lineLength(live, e, found.ask) } catch (err) { }
+        try { measured = await totalLength(live, e, askWhere(found.ask)) } catch (err) { }
         if (measured) return { text: `**${what}** adds up to about **${far(measured.feet)}**, over ${measured.pieces.toLocaleString()} piece${measured.pieces === 1 ? '' : 's'}.${measured.capped ? ' There are more pieces than I could read, so the real length is longer.' : ''} Measured along the lines on the map, so treat it as an estimate.`, mood: 'pleased', sources: [{ title: e.title, detail: 'measured from the line shapes' }] }
         return { text: `**${e.title}** has no length field, and I could not measure its lines here. ${inner!.text}`, mood: 'think', sources: inner!.sources }
       }
@@ -2770,7 +2846,14 @@ export class Mind {
       const pick = (en: LayerEntry, gr: any): { v: string, area: string } | null => {
         const fs = schemaOf(live, en).fields
         const f = fieldFor(pq.field!, fs, 'text') || fieldFor(pq.field!, fs)
-        const v = f ? String(gr.attributes?.[f.name] ?? '').trim() : ''
+        const raw = f ? gr.attributes?.[f.name] : null
+        let v = f && raw != null ? String(sayValue(f, raw)).trim() : ''
+        // "Pickup Date 1", "Pickup Date 2", "Pickup Date 3": the numbered fields of the same name are all part of the answer.
+        const stemName = f ? fieldLabel(f).replace(/\s*\d+$/, '') : ''
+        if (f && stemName !== fieldLabel(f)) {
+          const all = fs.filter(x => fieldLabel(x).replace(/\s*\d+$/, '') === stemName && gr.attributes?.[x.name] != null && String(gr.attributes[x.name]).trim() !== '').map(x => String(sayValue(x, gr.attributes[x.name])))
+          if (all.length > 1) v = all.join(', ')
+        }
         const a = this.answerField(en, gr, thing)
         const area = [a.value, a.also].filter(x => x && flat(String(x)) !== flat(v))[0] || ''
         return v ? { v, area: String(area) } : null

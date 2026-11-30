@@ -174,6 +174,39 @@ export function ringAcres (rings: number[][][]): number {
  * "Biggest park" on an area layer with no size field: every shape measured, largest (or smallest)
  * first. Null when it is not an area layer, cannot be measured, or is too big to read whole.
  */
+/**
+ * The length of every line of a layer (or of the ones a filter leaves), read page by page and measured.
+ * `capped` when the layer has more lines than were read. Null when the lines cannot be read.
+ */
+export async function totalLength (live: LiveMap, entry: LayerEntry, where = '', pages = 12): Promise<{ feet: number, pieces: number, capped: boolean } | null> {
+  const target = live.target(entry)
+  if (!target || typeof target.queryFeatures !== 'function' || !/line/i.test(String(target.geometryType || ''))) return null
+  let feet = 0; let pieces = 0; let capped = false
+  const size = 1000
+  for (let page = 0; page < pages; page++) {
+    const q: any = target.createQuery ? target.createQuery() : { where: target.definitionExpression || '1=1' }
+    q.where = where ? `(${q.where || '1=1'}) AND (${where})` : (q.where || '1=1')
+    q.outFields = target.objectIdField ? [target.objectIdField] : []
+    q.returnGeometry = true; q.outSpatialReference = { wkid: 4326 }; q.start = page * size; q.num = size
+    if (target.objectIdField) q.orderByFields = [target.objectIdField]
+    let res: any
+    try { res = await withTimeout(target.queryFeatures(q), 20000) } catch (e) { if (!page) return null; capped = true; break }
+    const features = Array.from(res?.features || []) as any[]
+    if (!features.length) break
+    for (const g of features) {
+      const sr = g.geometry?.spatialReference || res?.spatialReference || { wkid: 4326 }
+      for (const path of Array.isArray(g.geometry?.paths) ? g.geometry.paths : []) {
+        let before: [number, number] | null = null
+        for (const v of path) { const at = Array.isArray(v) ? toLatLon({ x: v[0], y: v[1], spatialReference: sr }) : null; if (!at) return null; if (before) feet += feetBetween(before, at); before = at }
+      }
+      pieces++
+    }
+    if (features.length < size && !res?.exceededTransferLimit) break
+    if (page === pages - 1) capped = true
+  }
+  return pieces && feet > 0 ? { feet, pieces, capped } : null
+}
+
 /** The size of one area's shape in acres. Null when its corners cannot be read as latitude and longitude. */
 export function shapeAcres (geometry: any, fallbackSr?: any): number | null {
   const sr = geometry?.spatialReference || fallbackSr || { wkid: 4326 }
@@ -415,7 +448,9 @@ export async function probeText (live: LiveMap, entry: LayerEntry, phrase: strin
   if (!target || text.length < 3 || typeof target.queryFeatureCount !== 'function') return null
   const known = VALUES.get(target) || {}
   const fields = (Array.from(target.fields || []) as any[]).filter(f => isText(f) && !hidden(f) && !f.domain?.codedValues && (!known[f.name] || f.name === target.displayField) && /^[a-z_][a-z0-9_.]*$/i.test(f.name) && !LINKISH.test(`${f.name} ${f.alias || ''}`))
-  const order = [...fields.filter(f => f.name === target.displayField), ...fields.filter(f => f.name !== target.displayField)].slice(0, 4)
+  // The label field first, then fields that hold names, then the rest; who typed the record in is never what was asked.
+  const rank = (f: any): number => f.name === target.displayField ? 0 : /user|editor|created|modified|edited/i.test(`${f.name} ${f.alias || ''}`) ? 9 : /\bname\b|street name|title|label|location|address|descr/i.test(`${f.alias || ''} ${f.name.replace(/_/g, ' ')}`) ? 1 : 2
+  const order = fields.filter(f => rank(f) < 9).sort((a, b) => rank(a) - rank(b)).slice(0, 5)
   for (const f of order) {
     try {
       const q: any = target.createQuery ? target.createQuery() : { where: '1=1' }

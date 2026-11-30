@@ -302,7 +302,7 @@ export class LiveMap {
   nameOf (e: LayerEntry): string {
     // "2025" under "Annexations" is "2025 annexations"; "Residential" under "Vacant Parcels" is "residential vacant parcels".
     const t = e.title.trim(); const parent = String(e.parentTitle || '').trim()
-    if (parent && /s$/i.test(parent) && !/\b(?:maps?|services?|layers|years?|months?|weeks?|days?|hours?)$/i.test(parent) && !flat(parent).includes(flat(t)) && (/^(?:pre |post |before |after )?\d{4}(?:\s*(?:to|-|through)\s*\d{4})?$/i.test(t) || /^\d+\s+(?:hours?|hrs?|minutes?|mins?|days?)$/i.test(t) || (e.depth >= 2 && /^[A-Za-z/.]+$/.test(t) && !/s$/i.test(t)))) return `${t} ${parent}`
+    if (parent && /s$/i.test(parent) && !/\b(?:maps?|services?|layers|years?|months?|weeks?|days?|hours?)$/i.test(parent) && !flat(parent).includes(flat(t)) && (/^(?:pre |post |before |after )?\d{4}(?:\s*(?:to|-|through)\s*\d{4})?$/i.test(t) || /^\d+\s+(?:hours?|hrs?|minutes?|mins?|days?)$/i.test(t) || (e.depth >= 2 && /^[A-Za-z/.]+(?: [A-Za-z/.]+){0,2}$/.test(t) && !/s$/i.test(t) && !/\b(?:and|with|only|or|of)\b/i.test(t)))) return `${t} ${parent}`
     return this.parcelRank(e) < 9 && !/^(?:tax )?(?:parcels?|lots?|propert(?:y|ies))$/i.test(e.title.trim()) && e.title.trim().split(/\s+/).length > 2 ? 'Parcels' : e.title
   }
 
@@ -825,7 +825,7 @@ export class LiveMap {
    */
   matchTitle (name: string, serverPath?: string): LayerEntry | null {
     const stem = (w: string) => w.toLowerCase().replace(/ies$/, 'y').replace(/(ch|sh|ss|x)es$/, '$1').replace(/([^s])s$/, '$1')
-    const words = (t: string) => flat(t).split(' ').filter(w => w.length > 1).map(stem)
+    const words = (t: string) => flat(t).replace(/\bpick up\b/g, 'pickup').split(' ').filter(w => w.length > 1).map(stem)
     const all = this.entries().filter(e => !e.isTable)
     const leaves = all.filter(e => !e.isGroup)
     // Groups and service above the layer on the server ("Utility > Storm > Manholes").

@@ -211,6 +211,8 @@ function everydayPlaceQuestion (q: string): PlaceQuestion | null {
   // Pickup: "when is trash pickup at X", "what day is recycling for X", "trash day for X".
   if ((m = q.match(/^(?:when|what day|which day)\s+(?:is|are|does|do)\s+(?:the\s+)?(trash|garbage|refuse|recycling|recycle|yard waste|compost)\b.*?\s+(?:at|for|on|in)\s+(.+)$/i)) && P(m[2])) return at(/recycl/i.test(m[1]) ? 'recycling pickup day' : 'trash pickup day', m[2])
   if ((m = q.match(/^(?:(?:what(?:'s|s| is)\s+(?:the\s+)?)?)(trash|garbage|recycling)\s+(?:pickup\s+)?day\s+(?:at|for)\s+(.+)$/i)) && P(m[2])) return at(/recycl/i.test(m[1]) ? 'recycling pickup day' : 'trash pickup day', m[2])
+  // Other pickups: "when is leaf pickup at X", "when is brush collection for X".
+  if ((m = q.match(/^(?:when|what day|which day|what days)\s+(?:is|are|does|do)\s+(?:the\s+)?(leaf|leaves|brush|bulk|bulky|large item|christmas tree|spring cleanup)\s*(?:pick ?up|collection|removal)?\b.*?\s+(?:at|for|on|in)\s+(.+)$/i)) && P(m[2])) return at(`${m[1].toLowerCase().replace(/^leaves$/, 'leaf')} pickup`, m[2], 'pickup date')
   // Schools: "which school does X go to", "what high school is X zoned for".
   if ((m = q.match(/^(?:what|which)\s+(elementary|middle|high|junior high)?\s*school\s+(?:does|do|is|would)\s+(.+?)\s+(?:go to|attend|zoned for|in|feed (?:in)?to|belong to)$/i)) && P(m[2])) return at(`${m[1] ? m[1] + ' ' : ''}school attendance`, m[2])
   if ((m = q.match(/^(?:what|which)\s+(elementary|middle|high|junior high)?\s*schools?\s+(?:serve|serves|cover|covers)\s+(.+)$/i)) && P(m[2])) return at(`${m[1] ? m[1] + ' ' : ''}school attendance`, m[2])

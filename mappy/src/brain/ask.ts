@@ -305,7 +305,9 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   const tagged: QueryField[] = []
   {
     const all = layers.flatMap(l => l.fields.filter(f => !hidden(f)).map(f => ({ f, label: fieldLabel(f).toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim() }))).filter(x => x.label.split(' ').length >= 2).sort((a, b) => b.label.length - a.label.length)
-    for (const x of all) { const at = t.indexOf(` ${x.label} `); if (at >= 0 && tagged.length < 20) { let i = tagged.findIndex(f => f.name === x.f.name && fieldLabel(f) === fieldLabel(x.f)); if (i < 0) { tagged.push(x.f); i = tagged.length - 1 } t = `${t.slice(0, at)} fld${String.fromCharCode(97 + i)}x ${t.slice(at + x.label.length + 1)}` } }
+    // Not when the words are a layer's own name ("speed limit signs" on a map with a Speed Limit layer of signs).
+    const titles = new Set(layers.map(l => l.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()))
+    for (const x of all) { const at = titles.has(x.label) ? -1 : t.indexOf(` ${x.label} `); if (at >= 0 && tagged.length < 20) { let i = tagged.findIndex(f => f.name === x.f.name && fieldLabel(f) === fieldLabel(x.f)); if (i < 0) { tagged.push(x.f); i = tagged.length - 1 } t = `${t.slice(0, at)} fld${String.fromCharCode(97 + i)}x ${t.slice(at + x.label.length + 1)}` } }
   }
   const tagOf = (w: string): QueryField | null => { const g = w.match(/^fld([a-z])x$/); return g ? tagged[g[1].charCodeAt(0) - 97] || null : null }
   // A layer named with a number in it ("2023 Sales") and asked for with the words apart ("sale price in 2023",
@@ -337,7 +339,7 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   if (m) limit = Math.max(1, Math.min(50, Number(m[1])))
   // "Top 10 tree species", "top 5 business types": the most common kinds.
   const topKind = !!m && !kindAsk && !kindTail && /^ ?(?:the )?[a-z¦ ]{0,40}(?:types|kinds|categories|classes|varieties|species) $/.test(t) && !!eat(/ (?:types|kinds|categories|classes|varieties|species) $/)
-  const counting = !!eat(/\b(?:how many|count(?: up| of| the)?|number of|total number of|how much of)\b/)
+  const counting = !!eat(/\b(?:how many|(?<!(?:highest|lowest|largest|biggest|smallest|average|avg|mean|total|max|min|maximum|minimum|traffic|the) )count(?: up| of| the)?|number of|total number of|how much of)\b/)
   let stat: Ask['stat'] | undefined
   if (eat(/\b(?:average|avg|mean|typical)\b/)) stat = 'avg'
   else if (eat(/\b(?:total|sum(?: of)?|combined|altogether|add up)\b/)) stat = 'sum'
@@ -347,7 +349,7 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   let common: '' | 'asc' | 'desc' = ''
   { const c = eat(/\b(most|least) (?:common|frequent|popular|typical|usual)\b/); if (c) common = c[1] === 'most' ? 'desc' : 'asc' }
   const countDistinct = counting && !!eat(/\b(?:different|distinct|unique|separate)\b/)
-  if (!superlative && (m = eat(/\b(most|highest|greatest|maximum|max|least|lowest|fewest|minimum|min)\b/))) { rankWords = m[1]; order = /most|high|great|max/.test(m[1]) ? 'desc' : 'asc' }
+  if (!superlative && (m = eat(/\b(most|highest|greatest|maximum|max|busiest|least|lowest|fewest|minimum|min|quietest)\b/))) { rankWords = m[1]; order = /most|high|great|max|busi/.test(m[1]) ? 'desc' : 'asc' }
   const distinctStrong = !!eat(/\b(?:what|which|list|show)(?: are)?(?: the| all(?: the)?)?(?: different| distinct| unique| possible)? (?:types|kinds|values|categories|options)(?: of)?\b/) || !!eat(/\b(?:types|kinds|values|categories|options) (?:are there|exist|do you have)\b/)
   const distinctAsk = distinctStrong || / are there $| (?:exist|do we have|do you have) $/.test(t) && /^ (?:what|which) /.test(t) && !counting
   let groupPhrase = ''
@@ -621,6 +623,7 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
     return null
   }
   let kind: Ask['kind'] = 'list'
+  const ownNumber = (): QueryField | null => fields.find(f => numericField(f) && !hidden(f) && !/\b(?:id|code|year)\b/i.test(`${f.name} ${f.alias || ''}`) && (f.alias || f.name).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).every(w => ownWords.has(stem(w)))) || null
   if (groupField && !numericField(groupField) && (superlative || rankWords)) {
     // "Which land use has the highest average value": groups ranked by a number; with no number named, by how many.
     field = rankField || takeField('number') || (superlative ? fieldFor(supClass, fields, 'number') : null)
@@ -630,18 +633,20 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
     kind = 'top'
     field = rankField || (supDate ? (fieldFor(supClass, fields, 'date') || fields.find(f => dateField(f)) || null) : supClass === 'size' ? (sizeField(fields) || fieldFor(supClass, fields, 'number')) : supClass === 'value' ? moneyField(fields) : fieldFor(supClass, fields, 'number'))
     if (supDate && !field) field = fieldFor('year', fields, 'number')
+    // "Highest count" in a layer called Counts: the number field named for the layer itself.
+    if (!field && /highest|lowest|busiest|most|least|greatest|max|min/.test(superlative)) field = ownNumber()
     // "biggest" with a number field named: that field. Without one, the layer's size field.
     if (!field) return null
   } else if (rankWords || (rankField && limit)) {
-    field = rankField || takeField('number')
+    field = rankField || takeField('number') || ownNumber()
     if (field) kind = 'top'
     else if (groupField || (field = takeField())) { kind = 'group'; limit = limit || 5 } else return null
   } else if (stat) {
-    field = takeField('number')
+    field = takeField('number') || ownNumber()
     if (!field) { field = fieldFor('size', fields, 'number'); if (!field || !/size|area|acre|big|large/.test(input.toLowerCase())) return null }
     kind = groupField ? 'group' : 'stat'
   } else if (common) { const f = groupField || takeField() || (hit ? fields.find(x => x.name === L.displayField) || null : null); if (!f) return null; groupField = f; kind = 'group'; order = common; limit = limit || 5 } else if (countDistinct) { field = takeField(); if (!field) return null; kind = 'distinct' } else if (groupField) kind = 'group'
-  else if (counting && !groupField && (field = takeField('number')) && !/year|\byr\b/i.test(`${field.name} ${field.alias || ''}`) && !(field.alias || field.name).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).every(w => ownWords.has(stem(w))) && !(field as any).domain?.codedValues?.length && !/\?\s*$/.test(field.alias || '')) { stat = 'sum'; kind = 'stat' }
+  else if (counting && !groupField && (field = takeField('number')) && !/year|\byr\b/i.test(`${field.name} ${field.alias || ''}`) && !(field.alias || field.name).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).every(w => ownWords.has(stem(w))) && !(field as any).domain?.codedValues?.length && !/\?\s*$/.test(field.alias || '') && !/\b(?:id|code|number|num|no|key|zip|phone)\b/i.test(`${field.name.replace(/_/g, ' ')} ${field.alias || ''}`)) { stat = 'sum'; kind = 'stat' }
   else if ((kindAsk || kindTail || topKind) && !counting) {
     field = takeField('text') || kindField(fields, L, kindTail)
     if (!field) return null
