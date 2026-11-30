@@ -145,6 +145,7 @@ function knownValues (layer: AskLayer, f: QueryField): Array<{ label: string, st
  */
 const PLACE_KIN: string[][] = [
   ['hotel', 'motel', 'inn', 'lodging', 'accommodation'],
+  ['charger', 'charging'],
   ['restaurant', 'diner', 'cafe', 'eatery', 'dining', 'eating', 'eat', 'food'],
   ['bar', 'pub', 'tavern', 'brewery', 'drinking'],
   ['grocery', 'grocer', 'supermarket', 'groceries'],
@@ -171,6 +172,8 @@ export function placeKin (word: string): string[] {
   return g ? g.filter(x => kinStem(x) !== k) : []
 }
 
+/** Last words of a layer name that say nothing about which layer: "Valve Types" is not "the types". */
+const GENERIC_TAIL = /^(?:types?|kinds?|values?|codes?|categor(?:y|ies)|class(?:es)?|info|information|data|areas?|locations?|points?|lines?|polygons?|features?|days?|sites?|boundar(?:y|ies)|inventory|layers?|maps?|numbers?|names?|labels?|status|details?|records?|systems?|services?|sources?)$/
 interface LayerHit { layer: AskLayer, start: number, end: number, /** The name's words, when they were found apart from each other. */ words?: string[] }
 /** The layer a sentence names: "parcels", "the fire hydrants", "hydrant". The longest name wins. */
 export function mentionedLayer (text: string, layers: AskLayer[]): LayerHit | null {
@@ -178,16 +181,23 @@ export function mentionedLayer (text: string, layers: AskLayer[]): LayerHit | nu
   const tailCount = new Map<string, number>()
   const tail = (l: AskLayer): string => l.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').pop() || ''
   for (const l of layers) tailCount.set(stem(tail(l)), (tailCount.get(stem(tail(l))) || 0) + 1)
+  // "Buildings" for Building Footprints, "trees" for Tree Inventory: the name without a last word that only says what shape it is.
+  const head = (l: AskLayer): string => { const w = l.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' '); return w.length >= 2 && (GENERIC_TAIL.test(w[w.length - 1]) || /^(?:footprints?|outlines?|centerlines?|inventory|points?|polygons?)$/.test(w[w.length - 1])) ? w.slice(0, -1).join(' ') : '' }
+  const headCount = new Map<string, number>()
+  for (const l of layers) { const h = stem(head(l)); if (h) headCount.set(h, (headCount.get(h) || 0) + 1) }
+  for (const l of layers) { const whole = stem(l.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()); if (headCount.has(whole)) headCount.set(whole, 9) }
   let best: LayerHit | null = null; let bestLen = 0
   for (const l of layers) {
     const title = l.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
     if (!title) continue
-    const forms = new Set<string>([title, title.replace(/s$/, ''), title.replace(/ies$/, 'y'), title + 's'])
+    // A layer named only "2024" is not what a bare 2024 in a sentence means; its fuller name ("2024 annexations") is.
+    const forms = new Set<string>(/^[\d ]+$/.test(title) ? [] : [title, title.replace(/s$/, ''), title.replace(/ies$/, 'y'), title + 's', title.replace(/y$/, 'ies')])
     for (const a of l.aka || []) { const x = a.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); if (x) { forms.add(x); forms.add(x.replace(/s$/, '')); forms.add(x.replace(/ies$/, 'y')) } }
     const whole = new Set(forms)
     const last = tail(l)
     // "hydrants" for Fire Hydrants, when no other layer ends the same way.
-    if (last !== title && last.length >= 4 && tailCount.get(stem(last)) === 1) { forms.add(last); forms.add(last.replace(/s$/, '')); forms.add(last + 's') }
+    if (last !== title && last.length >= 4 && tailCount.get(stem(last)) === 1 && !GENERIC_TAIL.test(last)) { forms.add(last); forms.add(last.replace(/s$/, '')); forms.add(last + 's') }
+    { const h = head(l); if (h.length >= 4 && headCount.get(stem(h)) === 1) { forms.add(h); forms.add(h.replace(/s$/, '')); forms.add(h + 's'); forms.add(h.replace(/y$/, 'ies')) } }
     // "council districts" for City Council Districts: the end of a longer name, two words or more.
     const words = title.split(' ')
     for (let k = 1; k < words.length - 1; k++) { const end = words.slice(k).join(' '); forms.add(end); forms.add(end.replace(/s$/, '')); forms.add(end.replace(/ies$/, 'y')) }
@@ -306,8 +316,9 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   const chart = !!eat(/\b(?:pie chart|bar chart|chart|graph|plot|histogram|pie)\b(?: of| for| showing)?/)
   // "What kind of trees are there", "most common tree": the layer's own sorting of its things, counted.
   const kindAsk = !!eat(/^ ?(?:what|which) (?:kind|type|sort|variety|species)s? of (?=.+ (?:are there|are here|are in (?:the |this )?(?:map|city|town|county|area)|do (?:we|you) have|exist|are around|grow here) $)/) || !!eat(/\b(?:what|which)(?: is| are|'s)? the (?:most common|commonest|most popular|most frequent|most typical|least common|rarest)\b/) || !!eat(/^ ?(?:most common|commonest|most popular|most frequent|least common|rarest)\b/)
+  let kindWord: RegExpMatchArray | null = null
   // "What are the zoning types", "zoning categories": the kinds again, asked by the layer's name.
-  const kindTail = !kindAsk && /^ ?(?:(?:what|which) (?:are|is) (?:the |all the )?(?:different )?)?[a-z0-9 -]{3,40} (?:types|kinds|categories|classes|varieties) $/.test(t) && !!eat(/ (?:types|kinds|categories|classes|varieties) $/)
+  const kindTail = !kindAsk && /^ ?(?:(?:what|which) (?:are|is) (?:the |all the )?(?:different )?)?[a-z0-9 -]{3,40} (?:types|kinds|categories|classes|varieties) $/.test(t) && !!(kindWord = eat(/ (?:types|kinds|categories|classes|varieties) $/))
   const rareAsk = kindAsk && /\b(?:least common|rarest)\b/.test(input.toLowerCase())
   if (kindAsk) eat(/ (?:are there|are here|are in (?:the |this )?(?:map|city|town|county|area)|do (?:we|you) have|exist|are around|grow here) $/)
   let limit: number | undefined
@@ -348,6 +359,12 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
     let top = 0
     for (const l of layers) {
       let score = l.key === opts.fallback ? 0.4 : 0
+      // "Building types": a field called just that ("Building Type") names its layer, and so does a layer named with the word.
+      if (kindWord && words.length) {
+        const phrase = nk(`${words.join(' ')} ${kindWord[0].trim().replace(/ies$/, 'y').replace(/(?:es|s)$/, '')}`)
+        if (l.fields.some(f => nk(f.alias || '') === phrase || nk(f.name.replace(/_/g, ' ')) === phrase)) score += 3
+        if (words.every(w => l.title.toLowerCase().split(/[^a-z0-9]+/).map(stem).includes(stem(w)))) score += 1.5
+      }
       for (const w of words) {
         const tag = tagOf(w)
         if (tag) { if (l.fields.includes(tag)) score += 2; continue }
@@ -609,7 +626,7 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
     if (!field) { field = fieldFor('size', fields, 'number'); if (!field || !/size|area|acre|big|large/.test(input.toLowerCase())) return null }
     kind = groupField ? 'group' : 'stat'
   } else if (common) { const f = groupField || takeField() || (hit ? fields.find(x => x.name === L.displayField) || null : null); if (!f) return null; groupField = f; kind = 'group'; order = common; limit = limit || 5 } else if (countDistinct) { field = takeField(); if (!field) return null; kind = 'distinct' } else if (groupField) kind = 'group'
-  else if (counting && !groupField && (field = takeField('number')) && !/year|\byr\b/i.test(`${field.name} ${field.alias || ''}`)) { stat = 'sum'; kind = 'stat' }
+  else if (counting && !groupField && (field = takeField('number')) && !/year|\byr\b/i.test(`${field.name} ${field.alias || ''}`) && !(field.alias || field.name).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).every(w => ownWords.has(stem(w))) && !(field as any).domain?.codedValues?.length && !/\?\s*$/.test(field.alias || '')) { stat = 'sum'; kind = 'stat' }
   else if ((kindAsk || kindTail) && !counting) {
     field = takeField('text') || kindField(fields, L, kindTail)
     if (!field) return null

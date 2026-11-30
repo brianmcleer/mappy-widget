@@ -302,7 +302,7 @@ export class LiveMap {
   nameOf (e: LayerEntry): string {
     // "2025" under "Annexations" is "2025 annexations"; "Residential" under "Vacant Parcels" is "residential vacant parcels".
     const t = e.title.trim(); const parent = String(e.parentTitle || '').trim()
-    if (parent && /s$/i.test(parent) && !/\b(?:maps?|services?|layers)$/i.test(parent) && !flat(parent).includes(flat(t)) && (/^(?:pre |post |before |after )?\d{4}(?:\s*(?:to|-|through)\s*\d{4})?$/i.test(t) || (e.depth >= 2 && /^[A-Za-z/.]+$/.test(t) && !/s$/i.test(t)))) return `${t} ${parent}`
+    if (parent && /s$/i.test(parent) && !/\b(?:maps?|services?|layers|years?|months?|weeks?|days?|hours?)$/i.test(parent) && !flat(parent).includes(flat(t)) && (/^(?:pre |post |before |after )?\d{4}(?:\s*(?:to|-|through)\s*\d{4})?$/i.test(t) || /^\d+\s+(?:hours?|hrs?|minutes?|mins?|days?)$/i.test(t) || (e.depth >= 2 && /^[A-Za-z/.]+$/.test(t) && !/s$/i.test(t)))) return `${t} ${parent}`
     return this.parcelRank(e) < 9 && !/^(?:tax )?(?:parcels?|lots?|propert(?:y|ies))$/i.test(e.title.trim()) && e.title.trim().split(/\s+/).length > 2 ? 'Parcels' : e.title
   }
 
@@ -856,7 +856,7 @@ export class LiveMap {
       if (matched.length < want.length && matched.every(w => AREA_NOUN.test(w)) && want.some(w => !matched.includes(w) && !AREA_NOUN.test(w) && w.length > 2)) continue
       // "Zoning" is not a flood zone, fire zone or school zone: a title with another domain's word is not the zoning layer.
       if (want.every(w => /^zon/.test(w)) && !have.includes('zoning') && /\b(?:flood|fema|fire|school|evacuation|snow|hazard|overlay|watershed|utility|sewer|water|parking|speed|time|climate|hardiness)\b/.test(flat(e.title))) continue
-      const s = hit / want.length + hit / Math.max(have.length, 1) * 0.5 - (e.isGroup ? 0.3 : 0) + near(e) * 0.05
+      const s = hit / want.length + hit / Math.max(have.length, 1) * 0.5 - (e.isGroup && !(hit === want.length && hit === have.length) ? 0.3 : 0) + near(e) * 0.05
       if (s > score) { pick = e; score = s }
     }
     return score >= 0.75 ? pick : null

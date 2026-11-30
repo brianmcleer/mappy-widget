@@ -49,7 +49,15 @@ function build () {
   // Its display field is one the layer does not have, as some services do.
   const zips = L('zips', 'Zip Codes', 'polygon', [F('ZIPCODE', 'Zip Code')], 'NAME', [['81001'], ['81002']].map(([z], i) => ({ attributes: { ZIPCODE: z }, geometry: sq(X0 + i * D, Y0, D, 2 * D) })))
   const school = (id, title, names) => L(id, title, 'polygon', [F('NAME', 'Name')], 'NAME', names.map((n, i) => ({ attributes: { NAME: n }, geometry: sq(X0 + i * D, Y0, D, 2 * D) })))
+  // Layers named only for a year under a group, the same layer names under groups that overlap in time, and a layer sorted by a code.
+  const annex = (id, title, names, col) => L(id, title, 'polygon', [F('NAME', 'Name')], 'NAME', names.map((n, i) => ({ attributes: { NAME: n }, geometry: sq(X0 + col * D, Y0 + i * D, D, D) })))
+  const calls = (id, title, n, dx) => L(id, title, 'point', [F('KIND', 'Kind'), F('ADDR', 'Address')], 'KIND', Array.from({ length: n }, (_, i) => ({ attributes: { KIND: title, ADDR: `${100 + i} Main St` }, geometry: pt(X0 + 0.003 + dx + i * 0.0002, Y0 + 0.003) })))
+  const zoning = L('zon', 'Zoning', 'polygon', [F('PARCEL_NUM', 'Parcel Number'), F('ZONE_PRIM', 'Primary Zoning')], 'PARCEL_NUM', [['P-1', 'R-1'], ['P-2', 'R-1'], ['P-3', 'C-1'], ['P-4', 'R-1'], ['P-5', 'I-1']].map(([n, z], i) => ({ attributes: { PARCEL_NUM: n, ZONE_PRIM: z }, geometry: sq(X0 + i * 0.002, Y0 + 0.016, 0.002, 0.002) })))
+  const trail = L('trl', 'Trails', 'polyline', [F('NAME', 'Name'), F('MILES', 'Miles', 'double')], 'NAME', [['River Trail', 2.5], ['Canyon Loop', 4]].map(([n, m], i) => ({ attributes: { NAME: n, MILES: m }, geometry: new fake.Polyline({ paths: [[[X0, Y0 + i * 0.001], [X0 + 0.01, Y0 + i * 0.001]]] }) })))
   const layers = [group('Town Map', [
+    group('Annexations', [annex('a25', '2025', ['North Mesa'], 1), annex('a24', '2024', ['Old Town', 'Riverside'], 0)], false),
+    group('Recent Calls', [group('Past Year', [calls('ny', 'Noise', 6, 0), calls('py', 'Parking', 3, 0.001)]), group('Past Month', [calls('nm', 'Noise', 2, 0), calls('pm', 'Parking', 1, 0.001)])], false),
+    zoning, trail,
     group('School Attendance Areas', [school('hs', 'High', ['Riverbend High', 'Mesa High']), school('ms', 'Middle', ['West Middle', 'East Middle']), school('es', 'Elementary', ['Oak Elementary', 'Pine Elementary'])], false),
     zips,
     group('Council Districts', [districts], false),
@@ -198,6 +206,51 @@ test('what kind are there, lists by the end of a name, everyday words, and a lay
   assert.match(d.text, /^\*\*Trees\*\* is a layer of points with 12 records/)
   const far = await say('how far is lincoln park from 100 Main St')
   assert.match(far.text, /LINCOLN PARK is \*\*[\d,.]+ (?:ft|mi)\*\* from 100 Main St/)
+})
+
+test('a group of layers answers as a whole: where a place falls, how many, by year, and near a place', async () => {
+  const { say, on } = town()
+  let r = await say('what annexation is 100 Main St in')
+  assert.match(r.text, /^The annexation for 100 Main St is \*\*Old Town\*\*, in the Annexations layer \*\*2024\*\*\./)
+  r = await say('how many annexations')
+  assert.equal(r.text, 'There are **3** annexations across 2 layers.')
+  assert.deepEqual(r.table.rows, [['2024', '2'], ['2025', '1']])
+  r = await say('how many annexations in 2024')
+  assert.equal(r.text, 'There are **2** 2024 annexations.')
+  r = await say('turn on the 2025 annexations')
+  assert.ok(on('2025'), r.text)
+  r = await say('biggest annexation')
+  assert.match(r.text, /^\*\*Annexations\*\* is a group of 2 layers: 2024, 2025\. Ask about one of them/)
+  r = await say('calls within 500 ft of 100 Main St')
+  assert.match(r.text, /^\*\*Recent Calls\*\* within 500 ft of \*\*100 Main St\*\*:\n- Past Year, Noise: 6\n/)
+})
+
+test('layers with the same name under different groups: the group picks one, and overlapping sets are never added together', async () => {
+  const { say } = town()
+  let r = await say('how many noise in the past month')
+  assert.equal(r.text, 'There are **2** noise records.')
+  r = await say('how many noise')
+  assert.equal(r.text, '**Noise** is in 2 groups:\n- Past Month: **2**\n- Past Year: **6**')
+  r = await say('how many calls')
+  assert.match(r.text, /^\*\*Recent Calls\*\* holds 2 sets of layers, and they may overlap/)
+  assert.ok(!/\b12\b/.test(r.text), 'no grand total of sets that overlap')
+  // Every row is labeled "Noise", so the rows are told apart by their address.
+  r = await say('list noise from the past month')
+  assert.equal(r.text, '**2** noise records match: **100 Main St** and **101 Main St**.')
+})
+
+test('a layer sorted by a code: its kinds, the most common, land and length added up, and the code list on a miss', async () => {
+  const { say } = town()
+  let r = await say('what are the zoning types')
+  assert.equal(r.text, '**R-1** has the most zoning areas: 3. Then C-1 (1) and I-1 (1).')
+  r = await say('what zoning has the most parcels')
+  assert.deepEqual(r.table.rows[0], ['R-1', '3'])
+  r = await say('how much land is zoned R-1')
+  assert.match(r.text, /^\*\*Zoning \(Primary Zoning R-1\)\*\* covers about \*\*[\d,.]+ acres\*\*, adding up 3 shapes\. Measured from the shapes/)
+  r = await say('how many miles of trails')
+  assert.match(r.text, /^The total \*\*Miles\*\* of the 2 trails is \*\*6\.5\*\*/)
+  r = await say('how many R-9 zoning')
+  assert.match(r.text, /could not match “r-9” to anything there, so I did not guess\. Primary Zoning can be: C-1, I-1, R-1\.$/)
 })
 
 test('notes for a widget\'s maintainer are not help for the person using it', () => {

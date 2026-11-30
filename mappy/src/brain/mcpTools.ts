@@ -213,6 +213,8 @@ function everydayPlaceQuestion (q: string): PlaceQuestion | null {
   if ((m = q.match(/^(?:what|which)\s+(elementary|middle|high|junior high)?\s*schools?\s+(?:serve|serves|cover|covers)\s+(.+)$/i)) && P(m[2])) return at(`${m[1] ? m[1] + ' ' : ''}school attendance`, m[2])
   // "which council district is X in", "what fire district is X in".
   if ((m = q.match(/^(?:what|which)\s+(.{3,40}?)\s+(?:is|are)\s+(.+?)\s+(?:in|within|inside|part of)$/i)) && P(m[2]) && !/^(?:closest|nearest)/i.test(m[1])) { const thing = cleanThing(m[1]); if (thing) return at(thing, m[2]) }
+  // "Which fire station serves X", "what hauler covers X": the thing whose area the place is in.
+  if ((m = q.match(/^(?:what|which)\s+(.{3,40}?)\s+(?:serves|covers|responds to|is responsible for|handles|is assigned to|takes care of)\s+(.+)$/i)) && P(m[2])) { const thing = cleanThing(m[1]); if (thing) return at(thing, m[2]) }
   // Representatives: "who is the council rep for X", "who represents X".
   if ((m = q.match(/^who(?:'s| is)?\s+(?:the\s+)?(?:city\s+)?(?:council\s*(?:member|rep|representative|person)?|rep|representative)\s+(?:for|of|at)\s+(.+)$/i)) && P(m[1])) return at('council district', m[1], 'representative')
   if ((m = q.match(/^who\s+represents\s+(.+)$/i)) && P(m[1])) return at('council district', m[1], 'representative')

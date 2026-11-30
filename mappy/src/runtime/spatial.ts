@@ -81,7 +81,7 @@ export function labelField (t: any): string {
   const fields = Array.from(t?.fields || []) as any[]
   if (t?.displayField && fields.some(f => f.name === t.displayField)) return String(t.displayField)
   const text = fields.filter(f => /string/i.test(String(f.type || '')) && !/global|guid/i.test(f.name) && !/\b(?:url|link|website|photo|picture|image)\b/i.test(`${f.name} ${f.alias || ''}`))
-  const pick = text.find(f => /name|label|title/i.test(f.name)) || text[0]
+  const pick = text.find(f => /name|label|title/i.test(f.name)) || text.find(f => /\bname\b/i.test(String(f.alias || ''))) || text[0]
   return pick ? String(pick.name) : ''
 }
 

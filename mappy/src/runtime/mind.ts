@@ -705,8 +705,56 @@ export class Mind {
     if (!this.ctx.featureSearch || !live.ready || /^__/.test(raw)) return null
     if (['layerOff', 'allOff', 'allOn', 'pan', 'close', 'basemap', 'opacity', 'opacityStep', 'mapFilter', 'mapUnfilter', 'mapFilters', 'saveView', 'listViews', 'deleteView', 'undo', 'redo', 'help', 'tour', 'listLayers', 'listWidgets', 'mapSummary', 'diagnostics', 'compareLayers', 'difference', 'density', 'fields', 'dataInfo', 'dataIdeas', 'layerDiagnosis', 'whichLayer', 'hasLayer', 'styleAsk', 'labels', 'download', 'pin', 'locateMe', 'whereami', 'scale', 'scaleInfo', 'rotate', 'threeD', 'home', 'goBack', 'preset', 'listPresets', 'favorites', 'reveal', 'solo'].includes(intent)) return null
     if (/\b(?:in chat|table)\b/i.test(raw)) return null
-    const entries = live.entries().filter(e => !e.isGroup && typeof live.target(e)?.queryFeatures === 'function')
+    let entries = live.entries().filter(e => !e.isGroup && typeof live.target(e)?.queryFeatures === 'function')
     if (!entries.length) return null
+    // "Pavement cuts in 2024" when Pavement Cuts is a group holding "2024 Permits": the group's name stands for its layer of that year.
+    {
+      const yr = raw.match(/\b((?:19|20)\d{2})\b/)
+      if (yr) {
+        const text = ` ${flat(raw)} `
+        for (const g of live.entries().filter(x => x.isGroup)) {
+          const f = flat(g.title)
+          const said = [f, f.replace(/s$/, '')].find(x => x.length >= 4 && text.includes(` ${x} `))
+          if (!said || entries.some(e => flat(e.title) === f)) continue
+          const kids = entries.filter(e => e.ancestors.includes(live.target(g)) && new RegExp(`\\b${yr[1]}\\b`).test(e.title))
+          const rest = kids.length === 1 ? flat(kids[0].title).replace(yr[1], ' ').replace(/\s+/g, ' ').trim() : ''
+          if (kids.length !== 1 || (rest && text.includes(` ${rest} `))) continue
+          raw = raw.replace(new RegExp(`\\s*\\b(?:(?:in|for|from|during|of)\\s+)?${yr[1]}\\b`), '').replace(new RegExp(said.split(' ').join('[^a-z0-9]+'), 'i'), rest ? kids[0].title : live.nameOf(kids[0]))
+          break
+        }
+      }
+    }
+    // Layers that share a name under different groups ("Burglary" under Past Year, Past Six Months and Past Month):
+    // the group said with it picks one; a bare count gives each; otherwise the first stands for the name.
+    {
+      const text = ` ${flat(raw)} `
+      const byTitle = new Map<string, LayerEntry[]>()
+      for (const e of entries) { const k = flat(e.title); byTitle.set(k, [...(byTitle.get(k) || []), e]) }
+      for (const [k, list] of byTitle) {
+        if (list.length < 2 || k.length < 4) continue
+        const parts = /\//.test(list[0].title) ? list[0].title.split('/').map(x => flat(x)).filter(x => x.length >= 4) : []
+        const forms = [k, ...parts].flatMap(x => [x, x.replace(/s$/, ''), `${x}s`, x.replace(/y$/, 'ies')])
+        const form = forms.find(f => f.length >= 4 && text.includes(` ${f} `))
+        if (!form) continue
+        const withParent = list.filter(e => { const p = flat(e.parentTitle || ''); return p.length >= 4 && text.includes(` ${p} `) })
+        if (withParent.length === 1) {
+          const keepOne = withParent[0]
+          entries = entries.filter(e => e === keepOne || !list.includes(e))
+          raw = raw.replace(new RegExp(`\\s*\\b(?:(?:in|from|for|over|of|during|within)\\s+)?(?:the\\s+)?${flat(keepOne.parentTitle || '').split(' ').join('[^a-z0-9]+')}\\b`, 'i'), '').replace(new RegExp(form.split(' ').join('[^a-z0-9]+'), 'i'), keepOne.title).trim()
+          if (!only && new RegExp(`^(?:list|show(?: me)?|what are|which are|give me|see)\\s+(?:(?:the|all|all the)\\s+)?${flat(keepOne.title).split(' ').join('[^a-z0-9]+')}[?.!]*$`, 'i').test(raw)) return await this.answerAsk({ layer: keepOne.key, kind: 'list', clauses: [], unknown: [] }, keepOne)
+        } else if (!only && new RegExp(`^(?:how many|count(?: the| of)?|number of)\\s+(?:the\\s+)?${form.split(' ').join('[^a-z0-9]+')}(?:\\s+(?:are there|were there|do (?:we|you) have))?[?.!]*$`, 'i').test(raw.trim())) {
+          const counts = await Promise.all(list.map(async x => { try { const t: any = live.target(x); const q: any = t.createQuery ? t.createQuery() : { where: '1=1' }; return Number(await t.queryFeatureCount(q)) } catch (err) { return NaN } }))
+          if (counts.some(n => Number.isFinite(n))) {
+            return {
+              text: `**${list[0].title}** is in ${list.length} groups:\n${list.map((x, i) => `- ${x.parentTitle || x.path}: **${Number.isFinite(counts[i]) ? counts[i].toLocaleString() : 'no answer'}**`).join('\n')}`,
+              mood: 'acknowledge', sources: [{ title: list[0].title, detail: `Live layer queries · ${new Date().toLocaleTimeString()}` }],
+              suggest: list[0].parentTitle ? [`How many ${form} in the ${String(list[0].parentTitle).toLowerCase()}?`] : undefined
+            }
+          }
+        } else entries = entries.filter(e => e === list[0] || !list.includes(e))
+        break
+      }
+    }
     let schemas = entries.map(e => schemaOf(live, e))
     // The older, exact syntax keeps its own reading: "where", a raw field name, "summarize", "check data quality".
     const fieldNames = new Set(schemas.flatMap(x => x.fields.map(f => f.name)).filter(n => /^[A-Z][A-Z0-9_]{2,}$/.test(n)))
@@ -754,15 +802,42 @@ export class Mind {
       // Not an area layer after all: leave things as they were and read the question the usual way.
       if (this.lastAskAt > before) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
     }
+    // "How many miles of trails", "total length of the sewer pipes": the lines found as for "how many", then their lengths added up.
+    const milesOf = only ? null : raw.trim().match(/^(?:how many (miles|feet|ft|mi|kilometers|km) of|(?:what is |what's |whats )?(?:the )?total (?:length|miles|mileage|footage|distance) of|how (?:much|long) (?:is|are) (?:all )?(?=the\b.*\b(?:altogether|in total|combined)\b))\s+(?:the\s+)?(.{2,60}?)(?:\s+(?:are there|is there|do (?:we|you) have|exist|altogether|in total|combined))*[?.!]*$/i)
+    if (milesOf) {
+      const before = this.lastAskAt; const keep = { ask: this.lastAsk, reply: this.lastAskReply, layer: this.lastLayer, results: this.lastResults }
+      let inner: Reply | null = null
+      try { inner = await this.dataQuestion(`how many ${milesOf[2]}`, 'ask', ['count']) } catch (err) { inner = null }
+      const found = inner && inner.mood !== 'confused' && this.lastAsk && this.lastAskAt > before ? this.lastAsk : null
+      const e = found ? entries.find(x => x.key === found.key) : null
+      if (found && e && /line/i.test(String(live.target(e)?.geometryType || ''))) {
+        const lenField = schemaOf(live, e).fields.find(f => numericField(f) && /length|\blen\b|miles|\bfeet\b|\bft\b/i.test(`${f.name} ${f.alias || ''}`) && !/^shape|code|\bcd\b|_cd$/i.test(f.name))
+        const what = askSaid(found.ask) ? `${e.title} (${askSaid(found.ask)})` : e.title
+        const far = (feet: number): string => feet >= 2640 ? `${(feet / 5280) >= 100 ? Math.round(feet / 5280).toLocaleString() : (feet / 5280).toFixed(1)} miles` : `${Math.round(feet).toLocaleString()} ft`
+        if (lenField) {
+          const total = await this.answerAsk({ ...found.ask, kind: 'stat', stat: 'sum', field: lenField }, e)
+          // A length kept in feet is easier to picture in miles.
+          const n = Number(((total.text.match(/\*\*([\d,.]+)\*\*/g) || []).pop() || '').replace(/[*,]/g, ''))
+          const unit = /mile/i.test(`${lenField.name} ${lenField.alias || ''}`) ? 'mi' : /\bkm\b|kilomet/i.test(`${lenField.name} ${lenField.alias || ''}`) ? 'km' : /f(?:ee)?t\b|length|len/i.test(`${lenField.name} ${lenField.alias || ''}`) ? 'ft' : ''
+          if (unit === 'ft' && /ft|feet/i.test(`${lenField.name} ${lenField.alias || ''}`) && Number.isFinite(n) && n >= 2640) total.text += ` That is about **${far(n)}**.`
+          return total
+        }
+        let measured: Awaited<ReturnType<typeof lineLength>> = null
+        try { measured = await lineLength(live, e, found.ask) } catch (err) { }
+        if (measured) return { text: `**${what}** adds up to about **${far(measured.feet)}**, over ${measured.pieces.toLocaleString()} piece${measured.pieces === 1 ? '' : 's'}.${measured.capped ? ' There are more pieces than I could read, so the real length is longer.' : ''} Measured along the lines on the map, so treat it as an estimate.`, mood: 'pleased', sources: [{ title: e.title, detail: 'measured from the line shapes' }] }
+        return { text: `**${e.title}** has no length field, and I could not measure its lines here. ${inner!.text}`, mood: 'think', sources: inner!.sources }
+      }
+      if (this.lastAskAt > before) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
+    }
     // "How many vacant parcels" when Vacant Parcels is a group (Residential, Commercial, Agricultural): each layer counted, and the total.
     const groupAsk = only ? null : raw.trim().match(/^(?:(how many|count(?: the| of| up)?|number of|total number of|list(?: the| all| all the)?|biggest|largest|smallest)\s+)(?:the\s+)?(.{3,50}?)(?:\s+(?:are there|are in (?:the |this )?(?:map|city|town|county)|do (?:we|you) have|exist))?[?.!]*$/i)
     if (groupAsk) {
-      const want = flat(groupAsk[2]).replace(/s$/, '')
-      const group = live.entries().find(g => g.isGroup && flat(g.title).replace(/s$/, '') === want && !entries.some(e => flat(e.title).replace(/s$/, '') === want))
+      const group = this.groupNamed(groupAsk[2])
       const kids = group ? entries.filter(e => !e.isTable && e.ancestors.includes(live.target(group)) && live.canAsk(e)) : []
       if (group && kids.length >= 2 && kids.length <= 30) {
         const names = kids.map(k => k.title)
-        const one = `${kids[0].title} ${group.title}`.toLowerCase()
+        const lastWord = flat(group.title).split(' ').pop() || ''
+        const one = (flat(kids[0].title).split(' ').some(w => w.replace(/s$/, '') === lastWord.replace(/s$/, '')) ? kids[0].title : `${kids[0].title} ${group.title}`).toLowerCase()
         if (/^(?:how many|count|number|total)/i.test(groupAsk[1])) {
           const counts = await Promise.all(kids.map(async k => { try { const t: any = live.target(k); const q: any = t.createQuery ? t.createQuery() : { where: '1=1' }; return Number(await t.queryFeatureCount(q)) } catch (err) { return NaN } }))
           const good = counts.filter(n => Number.isFinite(n))
@@ -770,6 +845,18 @@ export class Mind {
             const total = good.reduce((a, b) => a + b, 0)
             const missed = counts.length - good.length
             this.lastLayer = group.path
+            // Groups inside the group that hold the same layers (crimes of the past year, six months, month) overlap:
+            // one total per inner group, never all of them added together.
+            const parents = Array.from(new Set(kids.map(k => k.parentTitle || '')))
+            const repeats = new Set(kids.map(k => flat(k.title))).size < kids.length
+            if (repeats && parents.length > 1 && !parents.includes(group.title)) {
+              const sums = parents.map(p => ({ p, n: kids.reduce((a, k, i) => a + (k.parentTitle === p && Number.isFinite(counts[i]) ? counts[i] : 0), 0) }))
+              return {
+                text: `**${group.title}** holds ${parents.length} sets of layers, and they may overlap, so here is each one on its own:\n${sums.map(x => `- ${x.p}: **${x.n.toLocaleString()}**`).join('\n')}`,
+                mood: 'acknowledge', sources: [{ title: group.title, detail: `Live layer queries · ${new Date().toLocaleTimeString()}` }],
+                table: { columns: [group.title, 'Layer', 'Count'], rows: kids.map((k, i) => [k.parentTitle || '', k.title, Number.isFinite(counts[i]) ? counts[i].toLocaleString() : 'no answer']) }
+              }
+            }
             return {
               text: `There are **${total.toLocaleString()}** ${group.title.toLowerCase()} across ${good.length} layers.${missed ? ` ${missed} layer${missed === 1 ? '' : 's'} did not answer, so the real number may be higher.` : ''}`,
               mood: 'acknowledge', sources: [{ title: group.title, detail: `Live layer queries · ${new Date().toLocaleTimeString()}` }],
@@ -849,11 +936,14 @@ export class Mind {
         if ((ask.kind === 'list' || ask.kind === 'attr') && !ask.clauses.length) return null
         if (parseAnalysis(raw)) return null
         const fields = schemas.find(x => x.key === entry.key)!.fields.filter(f => !/oid|geometry|global/i.test(f.type || '') && !/^shape|objectid|globalid/i.test(f.name)).slice(0, 10).map(f => fieldLabel(f))
+        // No layer was named and the words are not in the one that came closest: say so, without dragging that layer in.
+        if (!named && !last) return { text: `I could not find “${ask.unknown.join(' ')}” on this map: no layer is called that, and it is not a value I can see in one. Ask “list layers” to see what is here.`, mood: 'confused', suggest: ['List layers'] }
         this.lastLayer = entry.path
         // A layer sorted by a short list (zoning codes, types): the list itself is the most useful thing to show.
         const sc = schemas.find(x => x.key === entry.key)!
         const ownWord = (f: any): boolean => flat(fieldLabel(f)).split(' ').some(w => w.length >= 4 && flat(entry.title).split(' ').includes(w))
-        const kinds = Object.entries(sc.values || {}).map(([name, list]) => ({ f: sc.fields.find(f => f.name === name), list: (list as any[]).map(v => String(v)).filter(Boolean) })).filter(x => x.f && x.list.length >= 2 && x.list.length <= 60 && !/url|link|http|name|label|title|address|owner/i.test(`${x.f!.name} ${x.list[0]}`) && (x.f!.name !== sc.displayField || ownWord(x.f))).sort((a, b) => Number(ownWord(b.f)) - Number(ownWord(a.f)) || b.list.length - a.list.length)[0]
+        const coded = sc.fields.filter((f: any) => Array.isArray(f.domain?.codedValues) && f.domain.codedValues.length).map((f: any) => [f.name, f.domain.codedValues.map((c: any) => String(c.code) === String(c.name) || /^[A-Z0-9-]{1,8}$/.test(String(c.code)) ? String(c.code) : String(c.name))] as [string, string[]])
+        const kinds = [...Object.entries(sc.values || {}), ...coded].map(([name, list]) => ({ f: sc.fields.find(f => f.name === name), list: (list as any[]).map(v => String(v)).filter(Boolean) })).filter(x => x.f && x.list.length >= 2 && x.list.length <= 60 && !/url|link|http|name|label|title|address|owner|action|comment|note|remark|desc|\bby\b|user|editor|install|inspect|crew/i.test(`${x.f!.name} ${x.list[0]}`) && x.list.join('').length / x.list.length <= 24 && (x.f!.name !== sc.displayField || ownWord(x.f))).sort((a, b) => Number(ownWord(b.f)) - Number(ownWord(a.f)) || b.list.length - a.list.length)[0]
         if (kinds && /[a-z]/i.test(ask.unknown.join(''))) return { text: `I looked in **${entry.title}** but could not match “${ask.unknown.join(' ')}” to anything there, so I did not guess. ${fieldLabel(kinds.f!)} can be: ${kinds.list.slice(0, 30).join(', ')}${kinds.list.length > 30 ? `, and ${kinds.list.length - 30} more` : ''}.`, mood: 'confused', suggest: [`What fields does ${entry.title} have?`, `How many ${entry.title}?`] }
         return { text: `I looked in **${entry.title}** but could not match “${ask.unknown.join(' ')}” to anything there, so I did not guess. It has: ${fields.join(', ')}.`, mood: 'confused', suggest: [`What fields does ${entry.title} have?`, `How many ${entry.title}?`] }
       }
@@ -891,7 +981,7 @@ export class Mind {
       // A scope limits the layer to a place ("within 300 ft of ..."); follow-ups keep it.
       const reply = await runAsk(scope ? scope.live : live, entry, ask, this.ctx.maxResults, scope ? { said: scope.said, narrowed: scope.narrowed } : undefined)
       // A size field that holds nothing: the shapes are measured instead.
-      if (ask.kind === 'top' && !scope && !ask.clauses.length && / to rank by\.$/.test(reply.text) && ask.field && sizeField([ask.field]) === ask.field) { const m = await this.measuredRank(ask.order === 'asc' ? 'smallest' : 'biggest', entry); if (m) return m }
+      if (ask.kind === 'top' && !scope && !ask.clauses.length && / to rank by\.$/.test(reply.text) && (!ask.field || sizeField([ask.field]) === ask.field) && /\b(?:big|larg|small|tini|littl|huge)/i.test(ask.superlative || '')) { const m = await this.measuredRank(ask.order === 'asc' ? 'smallest' : 'biggest', entry); if (m) return m }
       this.lastLayer = entry.path
       this.lastAsk = { ask, key: entry.key, scope }
       this.lastAskReply = reply
@@ -1774,7 +1864,7 @@ export class Mind {
     const info = live.info(e)
     const name = (g: any): string => {
       const a = g.attributes || {}
-      const display = (live.target(e)?.displayField && a[live.target(e).displayField]) || a.NAME || a.Name || a.FACILITYID || a.FacilityID || a.ASSETID || a.ADDRESS || a.SITUS || a[Object.keys(a).find(k => (/name/i.test(k) || /id$/i.test(k)) && a[k] != null && !/objectid|globalid/i.test(k)) || '']
+      const display = (live.target(e)?.displayField && a[live.target(e).displayField]) || a.NAME || a.Name || a.FACILITYID || a.FacilityID || a.ASSETID || a.ADDRESS || a.SITUS || a[Object.keys(a).find(k => (/name/i.test(k) || /id$/i.test(k)) && a[k] != null && !/objectid|globalid/i.test(k)) || ''] || (labelField(live.target(e)) ? a[labelField(live.target(e))] : null)
       return display != null && display !== '' ? String(display) : `${e.title.replace(/s$/i, '')} ${a[live.target(e)?.objectIdField] ?? ''}`.trim()
     }
     const ft = (n: number): string => n < 1 ? 'right there' : n < 5280 ? `${Math.round(n).toLocaleString()} ft` : `${(n / 5280).toFixed(1)} mi`
@@ -2340,7 +2430,16 @@ export class Mind {
     let fromGroup: LayerEntry | null = null
     if (parcelish) entries = live.parcelLayers()
     else {
-      const e = live.matchTitle(thing)
+      let e = live.matchTitle(thing)
+      // "Electric district" on a map whose layer is "Electric and Gas Utility Areas": the kind of area is said another way there.
+      if (!e && /\s(?:district|provider|company|utility|service|area|zone)s?$/i.test(thing)) { const alt = live.matchTitle(thing.replace(/\s(?:district|provider|company|utility|service|area|zone)s?$/i, '')); if (alt && (alt.isGroup || /polygon/i.test(String(live.target(alt)?.geometryType || '')))) e = alt }
+      // "Which fire station serves it": the stations are points; the layer or group of their areas answers.
+      if (e && !e.isGroup && !/polygon/i.test(String(live.target(e)?.geometryType || 'polygon'))) {
+        for (const more of ['areas', 'service areas', 'districts', 'boundaries', 'zones', 'response areas']) {
+          const alt = live.matchTitle(`${thing} ${more}`)
+          if (alt && alt !== e && (alt.isGroup || /polygon/i.test(String(live.target(alt)?.geometryType || ''))) && flat(alt.title).includes(flat(thing).replace(/s$/, ''))) { e = alt; break }
+        }
+      }
       if (e && !e.isGroup) entries = [e]
       // A group of areas ("School Attendance Areas" holding Elementary, Middle and High): each one answers.
       else if (e) {
@@ -2441,9 +2540,9 @@ export class Mind {
     else if (parcelish) reply.text = `Here is the parcel at ${spot.label}.${extra ? `\n\n${extra}` : ''}`
     else if (several) reply.text = several
     else if (named) reply.text = (answer.also ? placeFact(spot.label, thing || pq.thing || '', entry.title, answer.field || '', named, q).replace(/\.$/, '') + ` (${answer.also}).` : placeFact(spot.label, thing || pq.thing || '', entry.title, answer.field || '', named, q))
-    else reply.text = `${spot.label} is in ${entry.title}.`
+    else reply.text = fromGroup ? `${spot.label} is in **${entry.title}** (${fromGroup.title}).` : `${spot.label} is in ${entry.title}.`
     // One layer of a group answered (annexations kept one layer per year): its name is part of the answer.
-    if (fromGroup && !several && named && !pq.yesNo && !flood && !reply.text.includes(entry.title)) reply.text = reply.text.replace(/\.$/, '') + `, in the ${fromGroup.title} layer **${entry.title}**.`
+    if (fromGroup && !several && named && !pq.yesNo && !flood && !reply.text.includes(entry.title) && live.nameOf(entry) !== entry.title) reply.text = reply.text.replace(/\.$/, '') + `, in the ${fromGroup.title} layer **${entry.title}**.`
     reply.text += '\n\nThe details are open on the map.'
     // Offer what was not just asked, about the same place.
     // The place by its name ("1138 White Ave"), never its coordinates, so a chip reads well and works.
@@ -3034,24 +3133,49 @@ export class Mind {
    * "What is near City Hall", "what is around 250 Main St", "what is within 1000 ft of here": every
    * layer in the map counted around the one spot, so a person sees what there is to ask about.
    */
+  /** The group of layers some words name: its whole name, or the end of it when no other group or layer is called that ("crimes" for Recent Crimes). */
+  private groupNamed (words: string): LayerEntry | null {
+    const live = this.ctx.live
+    const want = flat(words).replace(/\b(?:the|all)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/s$/, '')
+    if (want.length < 4) return null
+    const all = live.entries()
+    const one = (t: string): string => flat(t).replace(/s$/, '')
+    if (all.some(e => !e.isGroup && one(e.title) === want)) return null
+    const groups = all.filter(e => e.isGroup)
+    const exact = groups.filter(g => one(g.title) === want)
+    if (exact.length) return exact[0]
+    const tail = groups.filter(g => one(g.title).endsWith(` ${want}`))
+    return tail.length === 1 && !all.some(e => !e.isGroup && one(e.title).endsWith(want)) ? tail[0] : null
+  }
+
   private async nearbyQuestion (input: string): Promise<Reply | null> {
     const live = this.ctx.live
     if (!live.ready || !this.ctx.featureSearch || /^__/.test(input)) return null
     const t = input.trim().replace(/[?.!]+$/, '')
     let m = t.match(/^(?:what(?:'s|s| is| else is)?|anything|is there anything|show me what(?:'s| is)|tell me what(?:'s| is)) (?:near(?:by)?(?: to)?|around|close to|next to|in the area of|in the neighbou?rhood of)\s+(.+)$/i)
     let feet = 500; let said = '500 ft'
+    let group: LayerEntry | null = null
     if (!m) {
       const w = t.match(/^(?:what(?:'s|s| is| else is)?|anything|is there anything|show me what(?:'s| is)) within (.+?) of\s+(.+)$/i)
       const d = w ? distanceSwap(w[1]) : null
-      if (!w || !d) return null
-      feet = d.feet; said = d.said; m = [w[0], w[2]] as any
+      if (w && d) { feet = d.feet; said = d.said; m = [w[0], w[2]] as any } else {
+        // "Recent crimes within 500 ft of 250 Main St": a group of layers, each one counted near the place.
+        const g = t.match(/^(?:how many |count (?:the )?|show (?:me )?(?:the )?|list (?:the )?)?(?:the\s+)?(.{3,40}?)\s+(?:(?:are |is )?within (.+?) of|(?:are |is )?(?:near(?:by)?|around|close to))\s+(.+)$/i)
+        group = g ? this.groupNamed(g[1]) : null
+        const gd = g && g[2] ? distanceSwap(g[2]) : null
+        if (!g || !group || (g[2] && !gd)) return null
+        if (gd) { feet = gd.feet; said = gd.said }
+        m = [g[0], g[3]] as any
+      }
     }
     const place = String(m![1]).trim()
     if (!place || place.split(/\s+/).length > 10) return null
     let spot: { label: string, at: [number, number] } | null = null
     try { spot = await this.locate(/^(?:me|here|this|this spot|my location)$/i.test(place) ? 'here' : place) } catch (e) { spot = null }
     if (!spot) return null
-    const layers = live.entries().filter(e => !e.isGroup && !e.isTable && live.canAsk(e) && typeof live.target(e)?.queryFeatureCount === 'function').slice(0, 40)
+    const layers = live.entries().filter(e => !e.isGroup && !e.isTable && live.canAsk(e) && typeof live.target(e)?.queryFeatureCount === 'function' && (!group || e.ancestors.includes(live.target(group)))).slice(0, 40)
+    if (group && !layers.length) return null
+    const within = (e: LayerEntry): string => { const parts = e.path.split(' > '); const at = parts.lastIndexOf(group!.title); return at >= 0 && at < parts.length - 1 ? parts.slice(at + 1).join(', ') : e.title }
     const counts = await Promise.all(layers.map(async e => ({ e, n: await live.countNear(e, spot!.at, feet) })))
     // An area layer with exactly one hit is almost always the area the spot is in (its zip code, its district):
     // that is "what is at", not "what is near". Things come first, most of them first.
@@ -3059,11 +3183,12 @@ export class Mind {
     const have = counts.filter(c => (c.n || 0) > 0 && !(isArea(c.e) && c.n === 1)).sort((a, b) => Number(isArea(a.e)) - Number(isArea(b.e)) || (b.n as number) - (a.n as number))
     try { await live.showPlaces(spot.at, [], {}) } catch (e) { }
     this.lastPlace = { label: spot.label, lat: spot.at[0], lon: spot.at[1], at: Date.now() }
+    if (!have.length && group) return { text: `No ${group.title.toLowerCase()} are within ${said} of ${spot.label}.`, mood: 'think', suggest: [`${group.title} within 1000 ft of ${place}`] }
     if (!have.length) return { text: `Nothing in this map's layers is within ${said} of ${spot.label}.`, mood: 'think', suggest: [`What is within 1000 ft of ${place}`] }
-    const lines = have.slice(0, 14).map(c => `- ${live.nameOf(c.e)}: ${(c.n as number).toLocaleString()}`)
+    const lines = have.slice(0, group ? 30 : 14).map(c => `- ${group ? within(c.e) : live.nameOf(c.e)}: ${(c.n as number).toLocaleString()}`)
     const pick = have.filter(c => !/polygon/i.test(String(live.target(c.e)?.geometryType || '')))[0] || have[0]
     return {
-      text: `Within ${said} of **${spot.label}**:\n${lines.join('\n')}${have.length > 14 ? `\n...and ${have.length - 14} more layers.` : ''}`,
+      text: `${group ? `**${group.title}** within` : 'Within'} ${said} of **${spot.label}**:\n${lines.join('\n')}${!group && have.length > 14 ? `\n...and ${have.length - 14} more layers.` : ''}`,
       mood: 'pleased',
       sources: [{ title: 'Layers in this app', detail: `Counted within ${said}` }],
       actions: [{ type: 'ask', q: `${live.nameOf(pick.e)} within ${said} of ${spot.at[0].toFixed(6)}, ${spot.at[1].toFixed(6)}`, label: `Show the ${live.nameOf(pick.e).toLowerCase()}` }],
@@ -3120,7 +3245,7 @@ export class Mind {
     const live = this.ctx.live
     const order = /smallest|tiniest|littlest/i.test(raw) ? 'asc' : 'desc'
     let rows: Awaited<ReturnType<typeof rankAreas>> = null
-    try { rows = await rankAreas(live, e, order) } catch (err) { }
+    try { rows = await rankAreas(live, e, order) } catch (err: any) { if (err?.noShapes) return { text: `**${e.title}** has no size field, and its service does not hand out the shapes, so I cannot measure them. I can still count them, list them or filter them.`, mood: 'think', suggest: [`How many ${e.title}?`, `What fields does ${e.title} have?`] } }
     if (!rows) return null
     const big = (acres: number): string => acres >= 6400 ? `${(acres / 640).toFixed(acres >= 64000 ? 0 : 1)} sq mi` : acres >= 10 ? `${Math.round(acres).toLocaleString()} acres` : acres >= 0.1 ? `${acres.toFixed(1)} acres` : `${Math.round(acres * 43560).toLocaleString()} sq ft`
     const word = (raw.match(/\b(biggest|largest|hugest|smallest|tiniest|littlest)\b/i) || ['', order === 'asc' ? 'smallest' : 'biggest'])[1].toLowerCase()

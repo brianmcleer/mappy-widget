@@ -28,14 +28,21 @@ export function schemaOf (live: LiveMap, e: LayerEntry): AskLayer {
 }
 
 const TRIES = new WeakMap<object, number>()
+/** Fields whose values could not be read the last time (a slow moment on the server): asked again, up to three times. */
+const MISSED = new WeakMap<object, string[]>()
 
 /** Reads the distinct values of a layer's short text fields, once. Fields with many values (names, addresses) are left as free text. */
 export async function loadValues (live: LiveMap, e: LayerEntry): Promise<void> {
   const t = live.target(e)
-  if (!t || typeof t.queryFeatures !== 'function' || VALUES.has(t)) return
+  if (!t || typeof t.queryFeatures !== 'function') return
+  const again = VALUES.has(t) && (MISSED.get(t) || []).length > 0 && (TRIES.get(t) || 0) < 3
+  if (VALUES.has(t) && !again) return
+  if (again && LOADING.has(t)) { try { await LOADING.get(t) } catch (err) { } LOADING.delete(t) }
   if (!LOADING.has(t)) {
     LOADING.set(t, (async () => {
-      const out: { [field: string]: string[] } = {}
+      const out: { [field: string]: string[] } = { ...(VALUES.get(t) || {}) }
+      const retry = MISSED.get(t) || []
+      const missed: string[] = []
       let failed = 0
       try {
         if (t.load && !t.loaded) await withTimeout(t.load(), 8000)
@@ -57,15 +64,15 @@ export async function loadValues (live: LiveMap, e: LayerEntry): Promise<void> {
           const only = (Array.from(t.fields || []) as any[]).find(f => isText(f) && !hidden(f) && !f.domain?.codedValues && /^[a-z_][a-z0-9_.]*$/i.test(f.name) && !(f.length > 255) && !LINKISH.test(`${f.name} ${f.alias || ''}`))
           if (only) fields.push(only)
         }
-        await Promise.all(fields.map(async f => {
+        await Promise.all(fields.filter(f => !retry.length || retry.includes(f.name)).map(async f => {
           try {
             const q: any = t.createQuery ? t.createQuery() : { where: t.definitionExpression || '1=1' }
             q.where = q.where || '1=1'; q.outFields = [f.name]; q.returnDistinctValues = true; q.returnGeometry = false; q.orderByFields = [f.name]; q.num = MAX_VALUES + 1
-            const r = await withTimeout(t.queryFeatures(q), 6000)
+            const r = await withTimeout(t.queryFeatures(q), 9000)
             const vals = Array.from(new Set((Array.from(r?.features || []) as any[]).map(g => g.attributes?.[f.name]).filter(v => v != null && String(v).trim() !== '').map(v => String(v))))
             // A field with more values than this is free text (owners, addresses): matched by "contains", not by value.
             if (vals.length && vals.length <= MAX_VALUES && !r?.exceededTransferLimit) out[f.name] = vals
-          } catch (err) { failed++ /* a field that cannot be read is just not matched by value */ }
+          } catch (err) { failed++; missed.push(f.name) /* a field that cannot be read is just not matched by value */ }
         }))
       } catch (err) { failed++ }
       // A service that did not answer just now (they have bad moments) is asked again next time;
@@ -73,6 +80,7 @@ export async function loadValues (live: LiveMap, e: LayerEntry): Promise<void> {
       const tries = (TRIES.get(t) || 0) + 1
       TRIES.set(t, tries)
       if (failed && !Object.keys(out).length && tries < 3) { LOADING.delete(t); return out }
+      MISSED.set(t, missed)
       VALUES.set(t, out)
       return out
     })())
@@ -181,6 +189,8 @@ export async function rankAreas (live: LiveMap, entry: LayerEntry, order: 'asc' 
   const res: any = await withTimeout(target.queryFeatures(q), 20000)
   const features = Array.from(res?.features || []) as any[]
   if (!features.length || res?.exceededTransferLimit || features.length >= 2000) return null
+  // A service that keeps its shapes to itself: said plainly, not as "no size field".
+  if (features.every(g => !g.geometry)) throw Object.assign(new Error('no shapes'), { noShapes: true })
   const rows: Array<{ label: string, acres: number, graphic: any }> = []
   for (const g of features) {
     const label = String(g.attributes?.[name] ?? '').trim()
@@ -255,10 +265,18 @@ export async function runAsk (live: LiveMap, entry: LayerEntry, ask: Ask, max: n
   const placeOnly = !!scope && !askSaid(ask)
   const are = (count: number): string => placeOnly ? ` ${count === 1 ? 'is' : 'are'} ${scope!.said}` : ` match${count === 1 ? 'es' : ''}${read}`
   const fields = Array.from(target.fields || []) as QueryField[]
-  const display = fields.find(f => f.name === target.displayField) || fields.find(f => isText(f) && !hidden(f)) || fields.find(f => !hidden(f))
+  let display = fields.find(f => f.name === target.displayField) || fields.find(f => isText(f) && !hidden(f)) || fields.find(f => !hidden(f))
+  // A layer whose label says the same thing for every row (each burglary is "Burglary"): the rows are told apart by an address, a case number, a name.
+  const settle = (features: any[]): void => {
+    if (features.length < 2 || !display || new Set(features.map(g => String(g.attributes?.[display!.name] ?? ''))).size > 1) return
+    const varies = (f: QueryField): boolean => new Set(features.map(g => String(g.attributes?.[f.name] ?? ''))).size > 1 && features.every(g => g.attributes?.[f.name] != null && String(g.attributes[f.name]).trim() !== '')
+    const text = fields.filter(f => isText(f) && !hidden(f) && f.name !== display!.name && !LINKISH.test(`${f.name} ${f.alias || ''}`) && varies(f))
+    const alt = text.find(f => /address|location|situs/i.test(`${f.name} ${f.alias || ''}`)) || text.find(f => /name|case|number|\bno\b|\bid\b/i.test(`${f.name} ${f.alias || ''}`)) || text[0]
+    if (alt) display = alt
+  }
   const labelOf = (g: any): string => { const v = display ? g.attributes?.[display.name] : null; return v == null || v === '' ? String(g.attributes?.[target.objectIdField] ?? 'Feature') : sayValue(display as QueryField, v) }
   const count = async (w: string): Promise<number> => { const q = fresh(); q.where = w; const c = await withTimeout(target.queryFeatureCount(q), 12000); if (!Number.isFinite(c)) throw new Error('The layer did not return a count.'); return c as number }
-  const results = (features: any[], detail?: (g: any) => string): any[] => features.map(g => ({ entry, graphic: g, label: labelOf(g), detail: detail ? detail(g) : said || undefined }))
+  const results = (features: any[], detail?: (g: any) => string): any[] => { settle(features); return features.map(g => ({ entry, graphic: g, label: labelOf(g), detail: detail ? detail(g) : said || undefined })) }
   const withShape = (q: any): void => { q.outFields = ['*']; q.returnGeometry = !entry.isTable; if (!entry.isTable && live.view?.spatialReference) q.outSpatialReference = live.view.spatialReference }
 
   if (ask.kind === 'count') {
@@ -283,6 +301,7 @@ export async function runAsk (live: LiveMap, entry: LayerEntry, ask: Ask, max: n
       if (same && total <= max) return { text: `${fieldLabel(f)} is **${sayValue(f, values[0])}** for all ${total.toLocaleString()} matching ${noun.many}${read}.`, mood: 'pleased', sources: [source], results: results(features) }
       return { text: `${n(total)} match${read}. Here is **${fieldLabel(f)}** for ${total > features.length ? `the first ${features.length}` : 'each'}:`, mood: 'talk', sources: [source], results: results(features, g => sayMeasure(f, g.attributes?.[f.name])), table: { columns: [display ? fieldLabel(display) : entry.title, fieldLabel(f)], rows: features.map(g => [labelOf(g), sayValue(f, g.attributes?.[f.name])]) } }
     }
+    settle(features)
     const names = features.slice(0, 5).map(g => `**${labelOf(g)}**`)
     return { text: total <= 5 ? `${n(total)}${are(total)}: ${listOut(names)}.` : `${n(total)}${are(total)}. Here are the first ${features.length}; choose one to zoom to it.`, mood: 'talk', sources: [source], results: results(features) }
   }
