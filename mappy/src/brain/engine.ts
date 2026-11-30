@@ -55,7 +55,7 @@ export class MappyIndex {
       }
       addAll(d.title, W_TITLE)
       addAll(d.keys, W_KEYS)
-      addAll(d.text, W_TEXT)
+      addAll(d.searchText ?? d.text, W_TEXT)
       addAll(d.where, W_WHERE)
       let total = 0
       tf.forEach((v, t) => {

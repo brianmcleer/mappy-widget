@@ -5,6 +5,9 @@
 - A wired widget asked for by name now wins over his own reading of the same words ("mailing labels within 300 ft of ..." goes to a wired Mailing Labels widget, not his owner list). Found in a real app.
 - Parcel layer (optional setting, under Owner lists): name the map layer that holds the parcels, or paste a service address (.../MapServer/0) for one that is not in the map; it is asked but never drawn. Left empty, he also uses the parcel or owner layer another widget in the app is set to, even when the layer list hides it.
 - Settings: password managers no longer fill the Website, Census key and server header boxes.
+- Settings: the US Census key box only keeps a real key (40 letters and digits) and is a plain text box now. A value that is not a key, such as one a password manager filled in, is never stored, and one stored earlier is dropped when the settings open.
+- Layers whose service refuses counts, id lists, statistics, sorting or paging ("Unable to complete operation", "Pagination is not supported") are now answered from their plain rows, worked out in the browser. Found on a real city layer; before, he said the layer did not answer.
+- "The the City website" is now "The City's website".
 
 ## 1.11.0 (2026-11-25)
 

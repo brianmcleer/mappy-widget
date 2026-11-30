@@ -497,7 +497,9 @@ export class LiveMap {
       kind: 'layer',
       title: e.title,
       text: `A group of ${kids.length} layer${kids.length === 1 ? '' : 's'}${kids.length ? ': ' + kids.slice(0, 25).map(k => k.title).join(', ') : ''}.${on.length ? ' On now: ' + on.slice(0, 12).join(', ') + '.' : ''}${e.exclusive ? ' Only one of them shows at a time.' : ''}`,
-      keys: 'group folder layers ' + kids.map(k => k.title).join(' '),
+      // The layers inside are named in the text people read, but not searched: "parks" should find Parks, not every group above it.
+      searchText: `A group of ${kids.length} layer${kids.length === 1 ? '' : 's'}.`,
+      keys: 'group folder layers',
       where: e.parentTitle ? `in the "${e.parentTitle}" group` : '',
       layer: e.key,
       actions: [{ type: 'reveal', id: e.key, label: 'Show in the layer list' }],

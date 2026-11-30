@@ -4195,7 +4195,8 @@ export class Mind {
    * Layer by name the way the list shows it: exact name, "group > name" path, singular or
    * plural, then the brain's best match, then contains. Visible matches win ties.
    */
-  resolveLayer (name: string, quiet = false): LayerEntry | null {
+  /** `strict`: by its name only, never by what the search index makes of the words. */
+  resolveLayer (name: string, quiet = false, strict = false): LayerEntry | null {
     if (this.chosenLayer?.query === name) return this.chosenLayer.entry
     const live = this.ctx.live
     if (!live.ready) return null
@@ -4230,10 +4231,14 @@ export class Mind {
       const hit = all.filter(e => flat(e.title).includes(parts[0]) && flat(e.path).includes(parts[1]))
       if (hit.length) return prefer(hit)
     }
-    const doc = this.ctx.index.resolve(name, ['layer', 'table'], 1.2)
+    const doc = strict ? null : this.ctx.index.resolve(name, ['layer', 'table'], 1.2)
     if (doc?.layer) {
       const byKey = all.find(e => e.key === doc.layer) || all.find(e => flat(e.title) === flat(doc.title))
-      if (byKey) return byKey
+      // A group's entry lists what is inside it, so the names of its layers find the group.
+      // A group only stands for the words when its own name shares one ("council" for "Council Districts").
+      const words = f.split(' ').filter(w => w.length > 2).map(sing)
+      const own = byKey ? flat(byKey.title).split(' ').map(sing) : []
+      if (byKey && (!byKey.isGroup || words.some(w => own.includes(w)))) return byKey
     }
     const contains = all.filter(e => flat(e.title).includes(f) || (f.length >= 4 && sing(flat(e.title)).includes(sing(f))))
     if (contains.length) return prefer(contains.sort((a, b) => a.title.length - b.title.length))
@@ -4310,7 +4315,7 @@ export class Mind {
     await this.prepareLayerList()
     if (view !== live.view) return { text: 'The active map changed. Please select the layer again.', mood: 'confused' }
     // "Turn on parcels and hydrants", "turn off parcels, zoning and parks": each one, when the whole is not a layer itself.
-    if (/,|\band\b|&/i.test(target) && !this.resolveLayer(target, true)) {
+    if (/,|\band\b|&/i.test(target) && !this.resolveLayer(target, true, true)) {
       const parts = target.split(/\s*(?:,|\band\b|&)\s*/i).map(x => x.trim()).filter(Boolean)
       if (parts.length > 1 && parts.length <= 6 && parts.every(x => this.resolveLayer(x, true))) {
         const replies: Reply[] = []
@@ -4514,6 +4519,14 @@ export class Mind {
     const live = this.ctx.live
     if (!live.ready) return null
     const words = target.replace(/\s+(?:are|is)$/i, '')
+    // "Show zip codes, trees and parks": several layers by name, when the whole is not one layer's name.
+    if (/,|\band\b|&/i.test(words) && !/\d/.test(words)) {
+      let whole: LayerEntry | null = null
+      try { whole = this.resolveLayer(words, true, true) } catch (err) { whole = null }
+      const parts = words.split(/\s*(?:,|\band\b|&)\s*/i).map(x => x.replace(/^the\s+/i, '').trim()).filter(Boolean)
+      const named = (x: string): boolean => { try { const e = this.resolveLayer(x, true, true); const f = flat(x).replace(/s$/, ''); return !!e && !e.isTable && flat(e.title).replace(/s$/, '') === f } catch (err) { return false } }
+      if (!whole && parts.length > 1 && parts.length <= 6 && parts.every(named)) return this.toggle(parts.join(', '), true, target)
+    }
     let e: LayerEntry | null = null
     try { e = this.resolveLayer(words, true) } catch (err) { return null }
     if (!e || e.isTable) return null

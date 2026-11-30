@@ -26,7 +26,13 @@ interface Props {
   set: (key: string, value: any) => void
 }
 
+/** A Census API key is 40 letters and digits. Anything else (a password a browser filled in by itself, say) is never kept. */
+export const censusKeyOk = (k: any): boolean => /^[0-9a-f]{40}$/i.test(String(k || '').trim())
+
 export default function PlaceSection (props: Props): any {
+  const [keyNote, setKeyNote] = React.useState('')
+  // A stored value that is not a key (filled in by a password manager before this check existed) is dropped.
+  React.useEffect(() => { if (props.censusKey && !censusKeyOk(props.censusKey)) props.set('censusKey', '') }, [props.censusKey])
   const portalSelf = ReactRedux.useSelector((s: any) => s.portalSelf)
   const portalOrg = portalSelf?.name ? String(portalSelf.name) : ''
   const [busy, setBusy] = React.useState(false)
@@ -42,7 +48,7 @@ export default function PlaceSection (props: Props): any {
     abort.current = new AbortController()
     setBusy(true); setTone(undefined); setStatus(`Looking up ${place}...`)
     try {
-      const r = await buildLocalFacts(place, props.placeRegion || '', { signal: abort.current.signal, progress: setStatus, sources: chosen, censusKey: (props.censusKey || '').trim() })
+      const r = await buildLocalFacts(place, props.placeRegion || '', { signal: abort.current.signal, progress: setStatus, sources: chosen, censusKey: censusKeyOk(props.censusKey) ? props.censusKey.trim() : '' })
       if (!r.facts.length) { setStatus(r.note); setTone('warn'); return }
       const have = new Set(String(props.localFacts || '').split(/\r?\n/).map(l => l.trim().toLowerCase()).filter(Boolean))
       const fresh = r.facts.map(factLine).filter(l => !have.has(l.toLowerCase()))
@@ -92,7 +98,8 @@ export default function PlaceSection (props: Props): any {
         </div>
       </SettingRow>
       {chosen.includes('census') && <SettingRow flow='wrap' label='US Census API key'>
-        <TextInput size='sm' type='password' autoComplete='new-password' data-lpignore='true' data-1p-ignore='true' data-bwignore='true' data-form-type='other' style={full} defaultValue={props.censusKey || ''} placeholder='Free from api.census.gov/data/key_signup.html' aria-label='US Census API key' onAcceptValue={(v: string) => props.set('censusKey', String(v || '').trim())} />
+        <TextInput size='sm' type='text' autoComplete='off' spellCheck={false} data-lpignore='true' data-1p-ignore='true' data-bwignore='true' data-form-type='other' style={full} defaultValue={censusKeyOk(props.censusKey) ? props.censusKey : ''} placeholder='Free from api.census.gov/data/key_signup.html' aria-label='US Census API key' onAcceptValue={(v: string) => { const k = String(v || '').trim(); setKeyNote(k && !censusKeyOk(k) ? 'That is not a Census key (40 letters and digits), so it was not kept.' : ''); props.set('censusKey', censusKeyOk(k) ? k : '') }} />
+        {keyNote && <Hint>{keyNote}</Hint>}
       </SettingRow>}
       <ButtonPair>
         <FullButton type='primary' onClick={build} disabled={busy}>{busy ? 'Building...' : 'Build facts from open sources'}</FullButton>

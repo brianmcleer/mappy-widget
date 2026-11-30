@@ -6,7 +6,11 @@
 //        --layer "Fire Hydrants=https://host/.../MapServer/19" --locator https://host/.../GeocodeServer \
 //        "how many parcels are within 300 ft of 250 Main St" "how many of those are zoned R-4"
 //
+//   --service https://host/arcgis/rest/services/X/MapServer   a whole map service, groups and all, the way a
+//        map image layer shows it in a web map ("Title=url" names it). Repeatable, and mixes with --layer.
+//   --file questions.txt   one question per line ("#" starts a comment, "---" starts a fresh chat)
 //   --owners   turn on owner lists near a place        --log   print every request
+//   --parcels "Layer name or url"   the builder's Parcel layer setting        --json   one JSON line per answer
 //   --center "39.07,-108.56"   where "here" is
 const fs = require('node:fs')
 const path = require('node:path')
@@ -19,10 +23,13 @@ const LOG = process.argv.includes('--log')
 const argv = process.argv.slice(2)
 const flag = name => { const out = []; for (let i = 0; i < argv.length; i++) if (argv[i] === name && argv[i + 1]) out.push(argv[++i]); return out }
 const LAYERS = flag('--layer').map((v, i) => { const at = v.indexOf('='); const url = v.slice(at + 1).replace(/\/+$/, ''); if (at < 1 || !/^https:\/\/.+\/(?:MapServer|FeatureServer)\/\d+$/i.test(url)) { console.error('Each --layer is "Title=https://.../MapServer/<number>" (or FeatureServer). Got: ' + v); process.exit(2) } return ['layer' + i, v.slice(0, at), url] })
+const SERVICES = flag('--service').map((v, i) => { const at = v.indexOf('=https'); const url = (at > 0 ? v.slice(at + 1) : v).replace(/\/+$/, ''); if (!/^https:\/\/.+\/MapServer$/i.test(url)) { console.error('Bad --service: ' + v); process.exit(2) } return [at > 0 ? v.slice(0, at) : decodeURIComponent(url.split('/').slice(-2)[0]).replace(/_/g, ' '), url] })
 const LOCATOR = (flag('--locator')[0] || '').replace(/\/+$/, '')
+const PARCELS = flag('--parcels')[0] || ''
+const JSONL = process.argv.includes('--json')
 const CENTER = (flag('--center')[0] || '0,0').split(',').map(Number)
-const QUESTIONS = (() => { const out = []; for (let i = 0; i < argv.length; i++) { if (['--layer', '--locator', '--center'].includes(argv[i])) { i++; continue } if (!argv[i].startsWith('--')) out.push(argv[i]) } return out })()
-if (!LAYERS.length || !QUESTIONS.length) { console.error('Usage: node tools/ask-rest.cjs --layer "Title=<layer url>" [--layer ...] [--locator <GeocodeServer url>] [--owners] [--log] "question" ...'); process.exit(2) }
+const QUESTIONS = (() => { const out = []; for (let i = 0; i < argv.length; i++) { if (['--layer', '--locator', '--center', '--service', '--parcels'].includes(argv[i])) { i++; continue } if (argv[i] === '--file') { out.push(...fs.readFileSync(argv[++i], 'utf8').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'))); continue } if (!argv[i].startsWith('--')) out.push(argv[i]) } return out })()
+if ((!LAYERS.length && !SERVICES.length) || !QUESTIONS.length) { console.error('Usage: node tools/ask-rest.cjs [--service <MapServer url>] [--layer "Title=<layer url>"] [--locator <GeocodeServer url>] [--file questions.txt] [--owners] [--log] "question" ...'); process.exit(2) }
 let calls = 0
 function post (url, params) {
   calls++
@@ -41,7 +48,7 @@ const UNITS = { feet: 'esriSRUnit_Foot', meters: 'esriSRUnit_Meter', miles: 'esr
 const GT = { point: 'esriGeometryPoint', polygon: 'esriGeometryPolygon', polyline: 'esriGeometryPolyline', multipoint: 'esriGeometryMultipoint', extent: 'esriGeometryEnvelope' }
 class RestLayer {
   constructor (id, title, url, meta) {
-    Object.assign(this, { id, title, url, type: 'feature', visible: true, opacity: 1, loaded: true, definitionExpression: '', fields: meta.fields, objectIdField: (meta.fields.find(f => f.type === 'esriFieldTypeOID') || {}).name, displayField: meta.displayField, geometryType: String(meta.geometryType || '').replace('esriGeometry', '').toLowerCase(), capabilities: { query: { supportsStatistics: true, supportsOrderBy: true, supportsPagination: true } }, maxRecordCount: meta.maxRecordCount })
+    Object.assign(this, { id, title, url, type: 'feature', visible: true, opacity: 1, loaded: true, definitionExpression: '', fields: meta.fields || [], objectIdField: ((meta.fields || []).find(f => f.type === 'esriFieldTypeOID') || {}).name, displayField: meta.displayField, geometryType: String(meta.geometryType || '').replace('esriGeometry', '').toLowerCase(), capabilities: { query: { supportsStatistics: true, supportsOrderBy: true, supportsPagination: true } }, maxRecordCount: meta.maxRecordCount })
   }
   createQuery () { return { where: '1=1', outFields: ['*'], returnGeometry: true } }
   params (q) {
@@ -77,6 +84,29 @@ class RestLayer {
   async queryFeatureCount (q) { const j = await this.run('count', { ...this.params(q), returnCountOnly: true }); return j.count }
   async queryObjectIds (q) { const j = await this.run('ids', { ...this.params(q), returnIdsOnly: true }); return j.objectIds || [] }
 }
+/** A whole map service as a web map shows it: one map image layer whose sublayers nest the way the service's groups do. */
+async function serviceLayer (title, url, n) {
+  const all = await post(url + '/layers', { f: 'json' })
+  const metas = new Map((all.layers || []).map(m => [m.id, m]))
+  const made = new Map()
+  const owner = { id: 'svc' + n, title, url, type: 'map-image', visible: true, opacity: 1, loaded: true, listMode: 'show', sublayers: [], subtables: [] }
+  const make = m => {
+    if (made.has(m.id)) return made.get(m.id)
+    const kids = (m.subLayers || []).map(k => metas.get(k.id)).filter(Boolean)
+    let sub
+    if (kids.length || /group/i.test(m.type || '')) sub = { id: m.id, title: m.name, url: `${url}/${m.id}`, type: 'sublayer', visible: m.defaultVisibility !== false, opacity: 1, listMode: 'show', layer: owner, sublayers: [] }
+    else { sub = new RestLayer(`${owner.id}-${m.id}`, m.name, `${url}/${m.id}`, m); sub.id = m.id; sub.type = 'sublayer'; sub.visible = m.defaultVisibility !== false; sub.layer = owner; sub.minScale = m.minScale || 0; sub.maxScale = m.maxScale || 0 }
+    made.set(m.id, sub)
+    // The map lists layers bottom first, the way the JavaScript API holds them.
+    if (kids.length) sub.sublayers = kids.map(make).reverse()
+    return sub
+  }
+  owner.sublayers = (all.layers || []).filter(m => !m.parentLayer || m.parentLayer.id === -1 || m.parentLayer.id == null).map(make).reverse()
+  owner.subtables = (all.tables || []).map(m => { const t = new RestLayer(`${owner.id}-t${m.id}`, m.name, `${url}/${m.id}`, m); t.id = m.id; t.isTable = true; t.layer = owner; return t })
+  owner.allSublayers = Array.from(made.values())
+  owner.findSublayerById = id => made.get(id)
+  return owner
+}
 const locator = { addressToLocations: async (url, params) => { const j = await post(LOCATOR + '/findAddressCandidates', { f: 'json', SingleLine: Object.values(params.address || {})[0], outSR: 4326, maxLocations: params.maxLocations || 5, outFields: 'Match_addr,Addr_type' }); return (j.candidates || []).map(c => ({ address: c.address, score: c.score, location: { type: 'point', x: c.location.x, y: c.location.y, longitude: c.location.x, latitude: c.location.y, spatialReference: { wkid: 4326 } }, attributes: c.attributes })) } }
 const MODULES = { 'esri/rest/locator': locator, 'esri/request': async () => ({ data: { capabilities: 'Geocode', singleLineAddressField: { name: 'SingleLine' } } }) }
 const originalLoad = Module._load
@@ -88,13 +118,17 @@ Module._load = function (name, ...args) { if (name === 'jimu-core') return { loa
   const { MappyIndex } = require(path.join(SRC, 'brain/engine.ts'))
   const layers = []
   for (const [id, title, url] of LAYERS) layers.push(new RestLayer(id, title, url, await post(url, { f: 'json' })))
+  for (let i = 0; i < SERVICES.length; i++) layers.push(await serviceLayer(SERVICES[i][0], SERVICES[i][1], i))
   const live = new LiveMap()
   live.jmv = { view: { map: { layers, tables: [] }, extent: {}, center: { latitude: CENTER[0], longitude: CENTER[1] }, spatialReference: { wkid: 4326 }, goTo: async () => {}, graphics: { add: () => {}, remove: () => {}, removeAll: () => {} } } }
   const mind = new Mind({ live, index: new MappyIndex(live.docs()), model: {}, hints: new Map(), name: 'Mappy', appTitle: 'REST layers', featureSearch: true, notifyLists: process.argv.includes('--owners'), maxResults: 6, showInLayerList: false, layerListIds: [], layerListLabel: '', geocoders: LOCATOR ? [{ url: LOCATOR, name: 'Locator', singleLineFieldName: 'SingleLine' }] : [], typoFix: true, store: { get: () => null, set: () => {} } })
+  if (PARCELS) await live.setParcelSource(PARCELS, [])
   for (const q of QUESTIONS) {
+    if (q === '---') { await mind.respond('forget context'); if (!JSONL) console.log('\n--- fresh chat ---'); continue }
     const before = calls; const t0 = Date.now()
     let r
     try { r = await mind.respond(q) } catch (e) { r = { text: 'THREW ' + (e && e.stack || e) } }
+    if (JSONL) { console.log(JSON.stringify({ q, mood: r.mood, text: String(r.text).split('\n\nNew stamp')[0], actions: (r.actions || []).map(a => a.label), table: r.table ? { columns: r.table.columns, rows: r.table.rows.length } : undefined, chart: !!r.chart, list: (r.list || []).length || undefined, results: (r.results || []).length || undefined, calls: calls - before, ms: Date.now() - t0 })); continue }
     console.log(`\n> ${q}\n  [${r.mood}] ${String(r.text).split('\n\nNew stamp')[0].replace(/\n/g, ' / ').slice(0, 420)}${r.note ? `\n  note: ${r.note}` : ''}${r.table ? `\n  table: ${r.table.columns.join(' | ')} (${r.table.rows.length} rows) e.g. ${JSON.stringify(r.table.rows[0]).slice(0, 160)}` : ''}\n  (${calls - before} REST calls, ${((Date.now() - t0) / 1000).toFixed(1)}s)`)
   }
   process.exit(0)

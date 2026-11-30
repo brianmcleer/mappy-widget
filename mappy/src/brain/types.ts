@@ -33,6 +33,8 @@ export interface Doc {
   title: string
   /** Plain text body, already stripped of HTML. */
   text: string
+  /** Searched in place of `text` when given. For an entry whose text lists other things by name (a group and its layers), so those names find the things themselves, not the list. */
+  searchText?: string
   /** Extra search words (manifest name, aliases, field names). */
   keys?: string
   /** Where it lives in the app, for answers ("in the Widget Controller on the City Map page"). */
