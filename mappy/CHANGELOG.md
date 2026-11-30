@@ -9,6 +9,24 @@
 - Layers whose service refuses counts, id lists, statistics, sorting or paging ("Unable to complete operation", "Pagination is not supported") are now answered from their plain rows, worked out in the browser. Found on a real city layer; before, he said the layer did not answer.
 - "The the City website" is now "The City's website".
 
+Reading a real map (found by asking several hundred questions of real public map services; all of it is kept as tests on a made-up town in `tests/real-map.cjs`):
+
+- Layers are found the way people name them: by the end of a long name ("council districts"), by its words apart ("sales in 2025"), by the name without its last shape word ("buildings" for Building Footprints), by an everyday word ("hotels" for Lodging, "restaurants" for Eating and Drinking), and by a year under a group ("2025 annexations", "pavement cuts in 2024"). A layer called by its whole name beats one called by the last word of a longer name.
+- Several layers in one go: "show trees, parks and zip codes".
+- A group of layers answers as a whole. "What annexation is 250 Main St in" asks every layer of the group and names the one that answered. "How many vacant parcels" counts each layer and gives the total. "Crimes within 500 ft of 250 Main St" counts each layer near the place. Groups that hold overlapping sets (past year, past month) are never added into one number.
+- Layers that share a name under different groups ("Burglary" under Past Year and Past Month): the group said with it picks one, and a bare "how many burglaries" lists each.
+- "What is at 250 Main St" gives the parcel and every area the spot is in. "What is near 250 Main St" gives a count per layer.
+- Search looks in layers that are off too, and turns on the one that had it. A value in a layer nobody named is found ("fire stations" in a facilities layer).
+- Kinds: "what kind of trees are there", "most common tree", "what are the zoning types", "what zoning has the most parcels".
+- Sizes: "biggest park" is measured from the shapes when the layer has no size field. "How much land is zoned R-4" and "total area of the parks" add up a size field or the shapes. "How many miles of trails" adds up a length field or measures the lines.
+- "Which fire station serves 250 Main St", "who provides electric at 250 Main St": answered from the layer or group of areas.
+- Places by the name of something on the map: "zoom to Lincoln Park", "how far is Lincoln Park from 250 Main St".
+- Answers use a readable name for a layer titled for a year or a kind under a group ("2025 annexations", "residential vacant parcels"). Rows that all carry the same label are told apart by address.
+- A miss in a layer sorted by a short code list shows the list. A service that keeps its shapes to itself is said to, instead of "nothing found" or "no size field".
+- Notes for a widget's maintainer in its README no longer show up as help for the person using it.
+- Hand-off runs only the asked widget's wired action, not every action wired to the trigger.
+- `tools/ask-rest.cjs --service "Name=https://.../MapServer"` asks questions of a whole public map service from the command line, with no app.
+
 ## 1.11.0 (2026-11-25)
 
 - Questions that cross layers. One thing can be asked about by where it is relative to another: "parcels within 300 ft of 250 N 5th St", "how many R-4 parcels over 5 acres are within a mile of a school", "hydrants in the floodplain", "parcels next to Compass Park", "parcels not within 500 ft of a hydrant", "how many hydrants per council district", "which district has the fewest hydrants". Both sides take the filters he already reads, and every kind of answer works (counts, lists, rankings, averages, groups with a chart). The layer's own service does the geometry, so there is no AI and no server in it. See docs/cross-layer-questions.md.
