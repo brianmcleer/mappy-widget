@@ -174,6 +174,18 @@ export function ringAcres (rings: number[][][]): number {
  * "Biggest park" on an area layer with no size field: every shape measured, largest (or smallest)
  * first. Null when it is not an area layer, cannot be measured, or is too big to read whole.
  */
+/** The size of one area's shape in acres. Null when its corners cannot be read as latitude and longitude. */
+export function shapeAcres (geometry: any, fallbackSr?: any): number | null {
+  const sr = geometry?.spatialReference || fallbackSr || { wkid: 4326 }
+  const rings: number[][][] = []
+  for (const ring of Array.isArray(geometry?.rings) ? geometry.rings : []) {
+    const out: number[][] = []
+    for (const v of ring) { const at = Array.isArray(v) ? toLatLon({ x: v[0], y: v[1], spatialReference: sr }) : null; if (!at) return null; out.push([at[1], at[0]]) }
+    rings.push(out)
+  }
+  return rings.length ? ringAcres(rings) : null
+}
+
 export async function rankAreas (live: LiveMap, entry: LayerEntry, order: 'asc' | 'desc', where = '', unnamed = false): Promise<Array<{ label: string, acres: number, graphic: any }> | null> {
   const target = live.target(entry)
   if (!target || typeof target.queryFeatures !== 'function' || !/polygon/i.test(String(target.geometryType || ''))) return null

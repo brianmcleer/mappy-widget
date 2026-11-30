@@ -324,6 +324,8 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   let limit: number | undefined
   let m = eat(/\b(?:top|first|biggest|largest) (\d{1,3})\b/) || eat(/\b(\d{1,2}) (?=biggest|largest|smallest|oldest|newest|most|least|cheapest|longest|shortest|tallest|highest|lowest)/)
   if (m) limit = Math.max(1, Math.min(50, Number(m[1])))
+  // "Top 10 tree species", "top 5 business types": the most common kinds.
+  const topKind = !!m && !kindAsk && !kindTail && /^ ?(?:the )?[a-z¦ ]{0,40}(?:types|kinds|categories|classes|varieties|species) $/.test(t) && !!eat(/ (?:types|kinds|categories|classes|varieties|species) $/)
   const counting = !!eat(/\b(?:how many|count(?: up| of| the)?|number of|total number of|how much of)\b/)
   let stat: Ask['stat'] | undefined
   if (eat(/\b(?:average|avg|mean|typical)\b/)) stat = 'avg'
@@ -627,7 +629,7 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
     kind = groupField ? 'group' : 'stat'
   } else if (common) { const f = groupField || takeField() || (hit ? fields.find(x => x.name === L.displayField) || null : null); if (!f) return null; groupField = f; kind = 'group'; order = common; limit = limit || 5 } else if (countDistinct) { field = takeField(); if (!field) return null; kind = 'distinct' } else if (groupField) kind = 'group'
   else if (counting && !groupField && (field = takeField('number')) && !/year|\byr\b/i.test(`${field.name} ${field.alias || ''}`) && !(field.alias || field.name).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).every(w => ownWords.has(stem(w))) && !(field as any).domain?.codedValues?.length && !/\?\s*$/.test(field.alias || '')) { stat = 'sum'; kind = 'stat' }
-  else if ((kindAsk || kindTail) && !counting) {
+  else if ((kindAsk || kindTail || topKind) && !counting) {
     field = takeField('text') || kindField(fields, L, kindTail)
     if (!field) return null
     return { layer: L.key, kind: 'group', clauses, group: field, order: rareAsk ? 'asc' : 'desc', limit: limit || (kindTail ? 25 : 5), chart, unknown: left.filter(w => w.length > 1 && !tagOf(w) && !fieldFor(w, fields) && !ownWords.has(stem(w)) && !THING.test(w)) }

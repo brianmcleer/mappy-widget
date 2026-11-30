@@ -81,7 +81,7 @@ import type { AskLayer } from '../brain/ask'
 import type { QueryField } from '../brain/analysis'
 import type { Ask } from '../brain/ask'
 import { numericField, sizeField } from '../brain/analysis'
-import { lineLength, rankLines, rankAreas, schemaOf, loadValues, runAsk, probeText } from './ask'
+import { lineLength, rankLines, rankAreas, shapeAcres, schemaOf, loadValues, runAsk, probeText } from './ask'
 import { placeKin } from '../brain/ask'
 import { parseCare, contactActions, contactText, stuckLine, readMisses, addMiss, missesText, missesMail, missesCsv, maskNumbers, worthKeeping, privacyText } from '../brain/care'
 import type { Contact, Miss } from '../brain/care'
@@ -627,6 +627,8 @@ export class Mind {
     // A widget the builder wired, asked for by name with a place, comes before his own readings of the same words.
     const handed = await this.sendPlaceQuestion(input)
     if (handed) { this.lastReply = handed; return handed }
+    const sized = await this.sizeOfNamed(input)
+    if (sized) return sized
     const around = await this.nearbyQuestion(input)
     if (around) { this.lastReply = around; return around }
     const followed = await this.followAsk(input)
@@ -647,7 +649,8 @@ export class Mind {
     // Stuck: offer the closest requests he can do, the way Clippy asked "It looks like you're...".
     if (reply.mood === 'confused' && this.ctx.typoFix !== false && !/^__/.test(input) && input.length < 120) {
       try {
-        const guesses = didYouMean(input, lexiconFor(this.appNames(), this.ctx.index)).filter(g => g.toLowerCase() !== text.toLowerCase())
+        const pluralOnly = (g: string): boolean => { const a = input.toLowerCase().replace(/[?.!]+$/, '').split(/\s+/); const b = g.toLowerCase().split(/\s+/); return a.length === b.length && a.every((w, i) => w === b[i] || w.replace(/s$/, '') === b[i].replace(/s$/, '')) }
+        const guesses = didYouMean(input, lexiconFor(this.appNames(), this.ctx.index)).filter(g => g.toLowerCase() !== text.toLowerCase() && !pluralOnly(g))
         if (guesses.length) {
           reply = {
             ...reply,
@@ -802,6 +805,68 @@ export class Mind {
       // Not an area layer after all: leave things as they were and read the question the usual way.
       if (this.lastAskAt > before) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
     }
+    // "How many parks are bigger than 10 acres" on a layer with no size field: every shape measured, then compared.
+    const sizeCut = only ? null : raw.trim().match(/^(how many|which|list|show(?: me)?|what)\s+(?:of\s+)?(?:the\s+)?(.{2,50}?)\s+(?:(?:are|is)\s+)?(bigger|larger|greater|more|over|above|at least|smaller|less|under|below|at most)\s+(?:than\s+)?([\d.,]+)\s*(acres?|ac|sq(?:uare)?\.? ?(?:ft|feet|foot)|sq(?:uare)?\.? ?mi(?:les?)?)[?.!]*$/i)
+    if (sizeCut) {
+      const before = this.lastAskAt; const keep = { ask: this.lastAsk, reply: this.lastAskReply, layer: this.lastLayer, results: this.lastResults }
+      let inner: Reply | null = null
+      try { inner = await this.dataQuestion(`how many ${sizeCut[2]}`, 'ask', ['count']) } catch (err) { inner = null }
+      const found = inner && inner.mood !== 'confused' && this.lastAsk && this.lastAskAt > before ? this.lastAsk : null
+      const e = found ? entries.find(x => x.key === found.key) : null
+      if (found && e && /polygon/i.test(String(live.target(e)?.geometryType || '')) && !sizeField(schemaOf(live, e).fields)) {
+        let rows: Awaited<ReturnType<typeof rankAreas>> = null
+        let noShapes = false
+        try { rows = await rankAreas(live, e, 'desc', askWhere(found.ask)) } catch (err: any) { noShapes = !!err?.noShapes }
+        if (noShapes) return { text: `**${e.title}** has no size field, and its service does not hand out the shapes, so I cannot measure them.`, mood: 'think' }
+        if (rows) {
+          const n = Number(sizeCut[4].replace(/,/g, ''))
+          const acres = /mi/i.test(sizeCut[5]) ? n * 640 : /f(?:ee|oo)?t/i.test(sizeCut[5]) ? n / 43560 : n
+          const over = /bigger|larger|greater|more|over|above|at least/i.test(sizeCut[3])
+          const hit = rows.filter(r => over ? r.acres >= acres : r.acres <= acres)
+          if (!over) hit.reverse()
+          const big = (a: number): string => a >= 6400 ? `${(a / 640).toFixed(1)} sq mi` : a >= 10 ? `${Math.round(a).toLocaleString()} acres` : a >= 0.1 ? `${a.toFixed(1)} acres` : `${Math.round(a * 43560).toLocaleString()} sq ft`
+          const said = `${sizeCut[3].toLowerCase()}${/least|most/i.test(sizeCut[3]) ? '' : ' than'} ${sizeCut[4]} ${sizeCut[5].toLowerCase()}`
+          this.lastLayer = e.path
+          this.lastResults = hit.slice(0, this.ctx.maxResults).map(r => ({ entry: e, graphic: r.graphic, label: r.label, detail: big(r.acres) }))
+          this.lastResultsAt = Date.now()
+          if (!hit.length) return { text: `None of the ${rows.length.toLocaleString()} in **${e.title}** is ${said}. The ${over ? 'biggest' : 'smallest'} is ${rows[over ? 0 : rows.length - 1].label} (${big(rows[over ? 0 : rows.length - 1].acres)}). Measured from the shapes on the map.`, mood: 'think', sources: [{ title: e.title, detail: 'measured from the shapes' }] }
+          return {
+            text: `**${hit.length.toLocaleString()}** of the ${rows.length.toLocaleString()} in **${e.title}** ${hit.length === 1 ? 'is' : 'are'} ${said}: ${hit.slice(0, 5).map(r => `${r.label} (${big(r.acres)})`).join(', ')}${hit.length > 5 ? `, and ${hit.length - 5} more` : ''}. Measured from the shapes on the map, so treat it as an estimate.`,
+            mood: 'pleased', sources: [{ title: e.title, detail: 'measured from the shapes' }], results: this.lastResults,
+            table: { columns: [e.title, 'Size'], rows: hit.slice(0, 25).map(r => [r.label, big(r.acres)]) }
+          }
+        }
+      }
+      if (this.lastAskAt > before) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
+    }
+    // "How many more sales in 2025 than 2024", "are there more trees than parks": two counts, side by side.
+    const versus = only ? null : raw.trim().match(/^(?:how many more|how many fewer|(?:are|were) there more|(?:are|were) there fewer|which (?:has|had|is) more[,:]?|compare(?: the)?(?: number| count)? of)\s+(.{2,50}?)\s+(?:than|or|vs\.?|versus|and|to|with)\s+(?:in\s+|the\s+)?(.{2,50}?)[?.!]*$/i)
+    if (versus) {
+      // "sales in 2025 than 2024": the second side borrows the first side's words when it is only a year.
+      const a = versus[1].trim(); let b = versus[2].trim()
+      if (/^(?:19|20)\d{2}$/.test(b) && /\b(?:19|20)\d{2}\b/.test(a)) b = a.replace(/\b(?:19|20)\d{2}\b/, b)
+      const before = this.lastAskAt; const keep = { ask: this.lastAsk, reply: this.lastAskReply, layer: this.lastLayer, results: this.lastResults }
+      const side = async (words: string): Promise<{ n: number, label: string } | null> => {
+        const at = this.lastAskAt
+        let r: Reply | null = null
+        try { r = await this.dataQuestion(`how many ${words}`, 'ask', ['count']) } catch (err) { r = null }
+        if (!r || r.mood === 'confused' || !(this.lastAskAt > at) || !this.lastAsk) return null
+        const n = Number(((r.text.match(/\*\*([\d,]+)\*\*/) || [])[1] || '').replace(/,/g, ''))
+        const e = entries.find(x => x.key === this.lastAsk!.key)
+        return Number.isFinite(n) && e ? { n, label: `${live.nameOf(e)}${askSaid(this.lastAsk.ask) ? ` (${askSaid(this.lastAsk.ask)})` : ''}` } : null
+      }
+      const A1 = await side(a); const B1 = A1 ? await side(b) : null
+      if (A1 && B1 && A1.label !== B1.label) {
+        const d = A1.n - B1.n
+        const pct = B1.n > 0 && Math.abs(d / B1.n) <= 3 ? ` (${Math.abs(Math.round(d / B1.n * 100))}%)` : ''
+        return {
+          text: d === 0 ? `The same: **${A1.n.toLocaleString()}** each for ${A1.label} and ${B1.label}.` : `**${A1.label}** has **${Math.abs(d).toLocaleString()} ${d > 0 ? 'more' : 'fewer'}**${pct}: ${A1.n.toLocaleString()} against ${B1.n.toLocaleString()} for ${B1.label}.`,
+          mood: 'talk', sources: [{ title: 'Layers in this app', detail: `Live layer queries · ${new Date().toLocaleTimeString()}` }],
+          table: { columns: ['', 'Count'], rows: [[A1.label, A1.n.toLocaleString()], [B1.label, B1.n.toLocaleString()]] }
+        }
+      }
+      this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before
+    }
     // "How many miles of trails", "total length of the sewer pipes": the lines found as for "how many", then their lengths added up.
     const milesOf = only ? null : raw.trim().match(/^(?:how many (miles|feet|ft|mi|kilometers|km) of|(?:what is |what's |whats )?(?:the )?total (?:length|miles|mileage|footage|distance) of|how (?:much|long) (?:is|are) (?:all )?(?=the\b.*\b(?:altogether|in total|combined)\b))\s+(?:the\s+)?(.{2,60}?)(?:\s+(?:are there|is there|do (?:we|you) have|exist|altogether|in total|combined))*[?.!]*$/i)
     if (milesOf) {
@@ -947,7 +1012,22 @@ export class Mind {
         if (parseAnalysis(raw)) return null
         const fields = schemas.find(x => x.key === entry.key)!.fields.filter(f => !/oid|geometry|global/i.test(f.type || '') && !/^shape|objectid|globalid/i.test(f.name)).slice(0, 10).map(f => fieldLabel(f))
         // No layer was named and the words are not in the one that came closest: say so, without dragging that layer in.
-        if (!named && !last) return { text: `I could not find “${ask.unknown.join(' ')}” on this map: no layer is called that, and it is not a value I can see in one. Ask “list layers” to see what is here.`, mood: 'confused', suggest: ['List layers'] }
+        // The layer in use was only a guess (nobody named it): the words may be a value in another layer.
+        if (!named && last) {
+          try { await Promise.all(entries.filter(e => e.key !== entry.key).slice(0, 48).map(e => loadValues(live, e))) } catch (e) { }
+          let alt: Ask | null = null
+          try { alt = readAsk(raw, entries.filter(e => e.key !== entry.key).map(e => schemaOf(live, e)), { why: {} }) } catch (e) { alt = null }
+          const e2 = alt ? entries.find(e => e.key === alt!.layer) : null
+          if (alt && e2 && !alt.unknown.length && alt.clauses.length) return await this.answerAsk(alt, e2)
+          // Or a name too varied to be a short list (a tree species, a business): looked for as text, the layers on screen first.
+          if (!ask.clauses.length) {
+            const others = entries.filter(e => e.key !== entry.key && !e.isTable && live.canAsk(e)).map(e => ({ e, sc: schemaOf(live, e) })).filter(x => x.sc.displayField && !(x.sc.values || {})[x.sc.displayField]).map(x => x.e).sort((a, b) => Number(live.isVisible(b)) - Number(live.isVisible(a))).slice(0, 30)
+            const probes = await Promise.all(others.map(async e => { try { return await probeText(live, e, ask!.unknown.join(' '), '') } catch (err) { return null } }))
+            const at = probes.findIndex(Boolean)
+            if (at >= 0) return await this.answerAsk({ ...ask, layer: others[at].key, clauses: [probes[at]!], unknown: [], field: undefined, kind: ask.kind === 'attr' ? 'list' : ask.kind }, others[at])
+          }
+        }
+        if (!named) return { text: `I could not find “${ask.unknown.join(' ')}” on this map: no layer is called that, and it is not a value I can see in one. Ask “list layers” to see what is here.`, mood: 'confused', suggest: ['List layers'] }
         this.lastLayer = entry.path
         // A layer sorted by a short list (zoning codes, types): the list itself is the most useful thing to show.
         const sc = schemas.find(x => x.key === entry.key)!
@@ -1835,7 +1915,18 @@ export class Mind {
   private async answerNearFromMap (pq: PlaceQuestion, spotLabel: string, q: string): Promise<Reply | null> {
     const live = this.ctx.live
     if (!live.view || !pq.thing) return null
-    const e = live.matchTitle(pq.thing) || this.resolveLayer(pq.thing, true)
+    let e = live.matchTitle(pq.thing) || this.resolveLayer(pq.thing, true)
+    // "Closest library": not a layer, but a kind of thing in one (a facilities layer whose Type says Library).
+    let only = ''; let called = ''
+    if ((!e || e.isGroup || e.isTable) && this.ctx.featureSearch) {
+      const before = this.lastAskAt; const keep = { ask: this.lastAsk, reply: this.lastAskReply, layer: this.lastLayer, results: this.lastResults }
+      let inner: Reply | null = null
+      try { inner = await this.dataQuestion(`how many ${pq.thing}`, 'ask', ['count']) } catch (err) { inner = null }
+      const found = inner && inner.mood !== 'confused' && this.lastAsk && this.lastAskAt > before && this.lastAsk.ask.clauses.length && !this.lastAsk.ask.unknown.length ? this.lastAsk : null
+      const hit = found ? live.entries().find(x => x.key === found.key) : null
+      if (this.lastAskAt > before) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
+      if (found && hit && !hit.isTable) { e = hit; only = askWhere(found.ask); called = pq.thing.replace(/\b[a-z]/g, c => c.toUpperCase()) }
+    }
     if (!e || e.isGroup || e.isTable) return null
     if (!live.canAsk(e)) return this.offReply(e)
     if (!pq.place && !pq.here) {
@@ -1852,8 +1943,8 @@ export class Mind {
     const limit = pq.limit || (within ? Math.max(10, this.ctx.maxResults) : 3)
     let rows: Array<{ graphic: any, feet: number, latLon: [number, number] }> = []
     try {
-      if (within) rows = await live.near(e, origin, pq.feet || 500, limit)
-      else for (const feet of [500, 2000, 8000, 26400]) { rows = await live.near(e, origin, feet, limit); if (rows.length >= limit || feet === 26400) break }
+      if (within) rows = await live.near(e, origin, pq.feet || 500, limit, only)
+      else for (const feet of [500, 2000, 8000, 26400]) { rows = await live.near(e, origin, feet, limit, only); if (rows.length >= limit || feet === 26400) break }
     } catch (err) {
       // Records but no shapes (the layer's Shape field is hidden in its service): they can be counted and named, not measured or drawn.
       if ((err as any)?.noShapes) {
@@ -1886,10 +1977,11 @@ export class Mind {
     this.lastResults = results
     try { await live.showPlaces(origin, rows.map(r => r.latLon), { line: !within && rows.length > 0 }) } catch (err) { }
     const first = rows[0]
-    const kind = live.nameOf(e)
+    const kind = called || live.nameOf(e)
     // The list is cut at a handful; the count is not. "37 trees", not "10+".
     let total: number | null = rows.length < limit ? rows.length : null
-    if (within && total === null) total = await live.countNear(e, origin, pq.feet || 500)
+    if (within && total === null && !only) total = await live.countNear(e, origin, pq.feet || 500)
+    if (within && only) total = rows.length
     const many = total !== null && total > rows.length
     const text = within
       ? total !== null
@@ -3143,8 +3235,35 @@ export class Mind {
    * "What is near City Hall", "what is around 250 Main St", "what is within 1000 ft of here": every
    * layer in the map counted around the one spot, so a person sees what there is to ask about.
    */
+  /** "How big is Lincoln Park": one area called by its name, its size from a size field or measured from its shape. */
+  private async sizeOfNamed (input: string): Promise<Reply | null> {
+    const live = this.ctx.live
+    if (!live.ready || !this.ctx.featureSearch || /^__/.test(input)) return null
+    const m = input.trim().match(/^(?:how (?:big|large) is|what(?:'s|s| is) the (?:size|area|acreage) of|how many acres (?:is|are|in|does)|(?:size|area|acreage) of)\s+(?:the\s+)?(.{3,50}?)(?:\s+(?:cover|have))?[?.!]*$/i)
+    if (!m) return null
+    const name = m[1].trim()
+    if (/^(?:this|that|it|here|the map|my (?:lot|parcel|property|house|home))$/i.test(name) || /^\d+\s+\S/.test(name) || /\b(?:average|typical|lot|parcel|property)\b/i.test(name)) return null
+    let layerNamed: LayerEntry | null = null
+    try { layerNamed = this.resolveLayer(name, true, true) } catch (e) { layerNamed = null }
+    if (layerNamed && flat(layerNamed.title).replace(/s$/, '') === flat(name).replace(/s$/, '')) return null
+    let r: any = null
+    try { r = await this.featureNamed(name) } catch (e) { r = null }
+    if (!r?.graphic || !/polygon/i.test(String(r.graphic.geometry?.type || live.target(r.entry)?.geometryType || ''))) return null
+    const fields = schemaOf(live, r.entry).fields
+    const size = sizeField(fields)
+    const big = (acres: number): string => acres >= 6400 ? `${(acres / 640).toFixed(acres >= 64000 ? 0 : 1)} sq mi (${Math.round(acres).toLocaleString()} acres)` : acres >= 10 ? `${Math.round(acres).toLocaleString()} acres` : acres >= 0.1 ? `${acres.toFixed(1)} acres` : `${Math.round(acres * 43560).toLocaleString()} sq ft`
+    const kept = size && /acre/i.test(`${size.name} ${size.alias || ''}`) ? Number(r.graphic.attributes?.[size.name]) : NaN
+    const measured = Number.isFinite(kept) && kept > 0 ? null : shapeAcres(r.graphic.geometry, live.view?.spatialReference)
+    const acres = Number.isFinite(kept) && kept > 0 ? kept : measured
+    if (!acres || !(acres > 0)) return null
+    this.lastLayer = r.entry.path
+    this.lastResults = [r]; this.lastResultsAt = Date.now()
+    try { await live.show(r) } catch (e) { }
+    return { text: `**${r.label || name}** is about **${big(acres)}**.${measured ? ' Measured from its shape on the map, so treat it as an estimate.' : ''}`, mood: 'pleased', sources: [{ title: r.entry.title, detail: measured ? 'measured from the shape' : `${fieldLabel(size!)} on the layer` }], results: [r] }
+  }
+
   /** The group of layers some words name: its whole name, or the end of it when no other group or layer is called that ("crimes" for Recent Crimes). */
-  private groupNamed (words: string): LayerEntry | null {
+  private groupNamed (words: string, loose = false): LayerEntry | null {
     const live = this.ctx.live
     const want = flat(words).replace(/\b(?:the|all)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/s$/, '')
     if (want.length < 4) return null
@@ -3155,7 +3274,7 @@ export class Mind {
     const exact = groups.filter(g => one(g.title) === want)
     if (exact.length) return exact[0]
     const tail = groups.filter(g => one(g.title).endsWith(` ${want}`))
-    return tail.length === 1 && !all.some(e => !e.isGroup && one(e.title).endsWith(want)) ? tail[0] : null
+    return tail.length === 1 && (loose || !all.some(e => !e.isGroup && one(e.title).endsWith(want))) ? tail[0] : null
   }
 
   private async nearbyQuestion (input: string): Promise<Reply | null> {
@@ -4756,6 +4875,8 @@ export class Mind {
     }
     const exact = all.filter(e => flat(e.title) === f || sing(flat(e.title)) === sing(f))
     if (exact.length) return prefer(exact)
+    // "The sales layers": the group whose name ends that way.
+    if (/\blayers\b/i.test(name)) { const g = this.groupNamed(f, true); if (g) return g }
     const byPath = all.filter(e => flat(e.path).endsWith(f) || flat(e.path.replace(/ > /g, ' ')) === f)
     if (byPath.length) return prefer(byPath)
     // "2025 annexations" for the layer "2025" under "Annexations": the same words as the path, in any order.
@@ -4857,6 +4978,8 @@ export class Mind {
     const view = live.view
     await this.prepareLayerList()
     if (view !== live.view) return { text: 'The active map changed. Please select the layer again.', mood: 'confused' }
+    // "Turn on the sales layers": the group whose name ends that way, all of it.
+    if (/\s+layers$/i.test(target)) { const g = this.groupNamed(target.replace(/\s+layers$/i, ''), true); if (g) target = g.key }
     // "Turn on parcels and hydrants", "turn off parcels, zoning and parks": each one, when the whole is not a layer itself.
     if (/,|\band\b|&/i.test(target) && !this.resolveLayer(target, true, true)) {
       const parts = target.split(/\s*(?:,|\band\b|&)\s*/i).map(x => x.trim()).filter(Boolean)
@@ -5142,9 +5265,15 @@ export class Mind {
       const nameField = labelField(t) || undefined
       const rows = reply.table?.rows || []
       const col = reply.table?.columns.findIndex(c => c && nameField && flat(c) === flat(fieldLabel({ name: nameField, alias: (Array.from(t?.fields || []) as any[]).find(x => x.name === nameField)?.alias }))) ?? -1
-      const names = col >= 0 ? rows.map(r => r[col]).filter(Boolean) : []
+      let names = col >= 0 ? rows.map(r => r[col]).filter(Boolean) : []
+      // Several with the same name (five stores of one chain): told apart by their address, when the layer has one.
+      if (col >= 0 && new Set(names).size < names.length) {
+        const where = (reply.table?.columns || []).findIndex((c, i) => i !== col && /address|location|situs|street/i.test(String(c)))
+        if (where >= 0) names = rows.filter(r => r[col]).map(r => r[where] ? `${r[col]}, ${r[where]}` : String(r[col]))
+        else { const seen = new Map<string, number>(); for (const n of names) seen.set(String(n), (seen.get(String(n)) || 0) + 1); names = Array.from(seen, ([n, c]) => c > 1 ? `${n} (${c})` : n) }
+      }
       if (names.length) {
-        return { text: `**${e.title}** (${reply.page?.hasNext || names.length >= Math.max(10, this.ctx.maxResults) ? `first ${names.length}` : names.length}):\n${names.map(n => `- ${n}`).join('\n')}${reply.page?.hasNext ? '\n...and more.' : ''}`, mood: 'talk', sources: reply.sources, actions: [{ type: 'ask', q: `count ${e.key}`, label: 'How many in all?' }, ...(this.ctx.openInTable ? [this.tableAction(e, {})] : [{ type: 'ask' as const, q: `show table ${e.key}`, label: 'Browse rows' }])] }
+        return { text: `**${e.title}** (${reply.page?.hasNext || rows.length >= Math.max(10, this.ctx.maxResults) ? `first ${rows.length}` : rows.length}):\n${names.map(n => `- ${n}`).join('\n')}${reply.page?.hasNext ? '\n...and more.' : ''}`, mood: 'talk', sources: reply.sources, actions: [{ type: 'ask', q: `count ${e.key}`, label: 'How many in all?' }, ...(this.ctx.openInTable ? [this.tableAction(e, {})] : [{ type: 'ask' as const, q: `show table ${e.key}`, label: 'Browse rows' }])] }
       }
       return reply
     } catch (err) { return null }

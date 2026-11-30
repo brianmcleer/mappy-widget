@@ -148,6 +148,9 @@ export function parsePlaceQuestion (input: string): PlaceQuestion | null {
   // "Whose property is this", "whose house is that": who owns it.
   q = q.replace(/^whose\s+(?:property|parcel|land|house|lot|building|home)\s+is\s+(this|that|it|here)$/i, 'who owns $1')
   const limited = q.match(/^(?:show|find|give me|just|only)\s+(\d+)\s+(.+)$/i)
+  // "Is there a library near 250 Main St", "are there any parks close to here": the closest ones.
+  const isThere = q.match(/^(?:is|are) there (?:a |an |any |some )?(.{3,40}?)\s+(?:near(?:by)?(?: to)?|close to|around|by|next to|in the area of)\s+(.+)$/i)
+  if (isThere && (looksLikePlace(isThere[2]) || /^(?:me|here|this|it)$/i.test(isThere[2].trim()))) q = `closest ${isThere[1]} to ${isThere[2]}`
   const nearestLimit = q.match(/^(?:the\s+)?(?:closest|nearest)\s+(\d+)\s+(.+)$/i)
   if (limited || nearestLimit) {
     const m = limited || nearestLimit!

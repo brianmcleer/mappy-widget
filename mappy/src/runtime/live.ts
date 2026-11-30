@@ -928,7 +928,7 @@ export class LiveMap {
    * with the distance in feet to each one's closest vertex. Up to `limit`. Throws when the layer
    * cannot be queried, so the caller can say so.
    */
-  async near (e: LayerEntry, at: [number, number] | any, feet: number, limit = 10): Promise<Array<{ graphic: any, feet: number, latLon: [number, number] }>> {
+  async near (e: LayerEntry, at: [number, number] | any, feet: number, limit = 10, only = ''): Promise<Array<{ graphic: any, feet: number, latLon: [number, number] }>> {
     const view = this.view
     const t = this.target(e)
     if (!view || !t || typeof t.queryFeatures !== 'function') throw new Error('This layer cannot be queried.')
@@ -938,7 +938,7 @@ export class LiveMap {
     const geometry = { type: 'point', x: origin[1], y: origin[0], spatialReference: { wkid: 4326 } }
     const fs = await withTimeout(t.queryFeatures({
       geometry, spatialRelationship: 'intersects', distance: Math.max(1, feet), units: 'feet',
-      where: t.definitionExpression || '1=1', outFields: ['*'], returnGeometry: true, outSpatialReference: { wkid: 4326 }, num: Math.max(limit * 4, 40)
+      where: only ? `(${t.definitionExpression || '1=1'}) AND (${only})` : (t.definitionExpression || '1=1'), outFields: ['*'], returnGeometry: true, outSpatialReference: { wkid: 4326 }, num: Math.max(limit * 4, 40)
     }), 12000)
     const out: Array<{ graphic: any, feet: number, latLon: [number, number] }> = []
     const got = toArr(fs?.features)
