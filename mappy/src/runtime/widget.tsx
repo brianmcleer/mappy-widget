@@ -284,7 +284,27 @@ export default function Widget (props: Props): any {
         // Extras a receiving action may use and others ignore: the place's name, and a distance in feet when one was asked for.
         if (at.label) message.label = at.label
         if (at.feet > 0) message.distanceFeet = at.feet
-        MessageManager.getInstance().publishMessage(message); return true
+        // Only the widget that was asked for: its own wired actions are run, not every action on the trigger.
+        // (Publishing the message runs them all: a report and a label tool would both start.) When the app's
+        // actions cannot be reached one by one, the message is published the usual way.
+        const manager: any = MessageManager.getInstance()
+        let ran = 0
+        for (const a of (target.actions || [])) {
+          try {
+            let action: any = typeof manager.getAction === 'function' ? manager.getAction(a.widgetId, a.actionName) : null
+            if (!action && typeof manager.registerWidgetActions === 'function') {
+              const appConfig: any = extracted.model?.cfg
+              try { await manager.registerWidgetActions(appConfig?.widgets?.[props.id], appConfig) } catch (e) { }
+              action = manager.getAction(a.widgetId, a.actionName)
+            }
+            if (!action || typeof action.onExecute !== 'function') continue
+            if (typeof action.filterMessage === 'function' && action.filterMessage(message) === false) continue
+            await action.onExecute(message, a.config)
+            ran++
+          } catch (e) { }
+        }
+        if (!ran) manager.publishMessage(message)
+        return true
       } catch (e) { return false }
     },
     myLocation: () => new Promise<[number, number] | null>(resolve => {
@@ -504,7 +524,7 @@ export default function Widget (props: Props): any {
       try { say(r.text, r) } catch (e) { }
       return { text: r.text, mood: r.mood, ms: Date.now() - t0, actions: (r.actions || []).map((a: any) => a.label), suggest: r.suggest, table: r.table ? { columns: r.table.columns, rows: r.table.rows.length, first: r.table.rows[0] } : undefined, chart: r.chart ? (r.chart.bars || r.chart.rows || []).length || true : undefined, list: r.list ? r.list.length : undefined, results: r.results ? r.results.length : undefined, save: r.save ? r.save.name : undefined, sources: (r.sources || []).map((x: any) => x.title) }
     }
-    w.__mappy = { mind, live }
+    w.__mappy = { mind, live, messages: MessageManager.getInstance() }
     return () => { try { delete w.__mappyAsk; delete w.__mappy } catch (e) { } }
   }, [mind, say, live])
 

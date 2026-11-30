@@ -10,7 +10,12 @@
 import { distanceSwap } from './spatial'
 
 /** A widget wired to Mappy's location message: its label and its ids (one per screen size). */
-export interface PlaceTarget { ids: string[], label: string }
+export interface PlaceTarget {
+  ids: string[]
+  label: string
+  /** The actions the builder wired on each of those widgets: what to run for this widget alone. */
+  actions?: Array<{ widgetId: string, actionName: string, config?: any }>
+}
 
 export const PLACE_MESSAGE = 'LOCATION_CHANGE'
 
@@ -29,8 +34,9 @@ export function placeTargets (appConfig: any, widgetId: string): PlaceTarget[] {
       if (!w || id === widgetId || /arcgis-map\/?$/.test(String(w.uri || ''))) continue
       const label = String(w.label || '').trim()
       if (!label) continue
+      const act = { widgetId: id, actionName: String(a.actionName || ''), config: a.config }
       const same = out.find(t => flat(t.label) === flat(label))
-      if (same) { if (!same.ids.includes(id)) same.ids.push(id) } else out.push({ ids: [id], label })
+      if (same) { if (!same.ids.includes(id)) same.ids.push(id); same.actions!.push(act) } else out.push({ ids: [id], label, actions: [act] })
     }
   }
   return out

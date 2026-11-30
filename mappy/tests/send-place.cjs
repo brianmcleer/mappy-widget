@@ -26,7 +26,7 @@ const app = {
     m2: { id: 'm2', widgetId: 'w6', messageType: 'DATA_RECORDS_SELECTION_CHANGE', actions: [{ widgetId: 'w5', actionName: 'x' }] }
   }
 }
-const one = [{ ids: ['w2', 'w3'], label: 'Property Report' }]
+const one = [{ ids: ['w2', 'w3'], label: 'Property Report', actions: [{ widgetId: 'w2', actionName: 'generateReport', config: undefined }, { widgetId: 'w3', actionName: 'generateReport', config: undefined }] }]
 const two = [...one, { ids: ['w5'], label: 'Zoning Report' }]
 
 test('the wired widgets come from the app config, maps and other widgets\' wiring left out', () => {
