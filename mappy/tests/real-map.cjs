@@ -329,6 +329,31 @@ test('a group by year range and by set, kinds across a group, and yes or no abou
   assert.match(r.text, /^The zip code for 100 Main St is \*\*81001\*\*\./)
 })
 
+test('typed in a hurry: text-speak, common misspellings, lead-ins, and codes left alone', async () => {
+  const { say } = town()
+  let r = await say('hw many parks r there')
+  assert.equal(r.text, 'There are **3** parks.')
+  r = await say('bigest park plz')
+  assert.match(r.text, /^The biggest in \*\*Parks\*\* is \*\*MESA OPEN SPACE\*\*/)
+  r = await say('how many parks does riverbend have')
+  assert.equal(r.text, 'There are **3** parks.')
+  r = await say('what percent of trees are honeylocust')
+  assert.equal(r.text, '**4** trees match (Common Name Honeylocust). That is 33% of the 12 in the layer.')
+  r = await say('i need to know what school 900 East Rd goes to')
+  assert.match(r.text, /^900 East Rd, by school attendance areas:\n- Elementary: \*\*Pine Elementary\*\*/)
+  r = await say('whos my councilman at 100 Main St')
+  assert.match(r.text, /^The representative for 100 Main St is \*\*Ana Ruiz\*\* \(DISTRICT A\)\./)
+  // "R-1" is a zoning code, not "are-1".
+  r = await say('how many R-1 zoning')
+  assert.equal(r.text, '**3** zoning areas match (Primary Zoning R-1). That is 60% of the 5 in the layer.')
+  r = await say('zoom to lincoln park')
+  assert.equal(r.text, 'Here is **LINCOLN PARK**, in Parks.')
+  r = await say('how big is it')
+  assert.match(r.text, /^\*\*LINCOLN PARK\*\* is about \*\*19 acres\*\*/)
+  r = await say('total sales in 2025')
+  assert.match(r.text, /^The total \*\*Sale Price\*\* of the 4 2025 sales is \*\*\$3,630,000\*\*/)
+})
+
 test('on a map in a local coordinate system, a bare x and y is projected as well as a real point', () => {
   const P = require('../src/runtime/project.ts')
   const sr = { wkid: 32612 }

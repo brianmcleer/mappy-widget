@@ -23,6 +23,16 @@ Reading a real map (found by asking several hundred questions of real public map
 - Places by the name of something on the map: "zoom to Lincoln Park", "how far is Lincoln Park from 250 Main St".
 - Answers use a readable name for a layer titled for a year or a kind under a group ("2025 annexations", "residential vacant parcels"). Rows that all carry the same label are told apart by address.
 - A miss in a layer sorted by a short code list shows the list. A service that keeps its shapes to itself is said to, instead of "nothing found" or "no size field".
+- Follow-ups keep the thread. After a list: "what is the average", "the total", "sort by price", "only in 81501", "what about ash". After a ranking: "what about the smallest". After a place: "who is the rep", "what school does it go to", "what is the future land use", "is it in an enterprise zone", "when was it annexed", "what does that mean". After a park was found: "how big is it".
+- Sizes and comparisons: "how big is Lincoln Park", "how many parks are bigger than 10 acres" (shapes measured when the layer has no size field), "how many more sales in 2025 than 2024", "are there more trees than parks".
+- Nearest by kind: "closest library", "is there a fire station near 250 Main St", "any robberies near 250 Main St" find a kind of thing inside a layer.
+- Groups go further: "annexations since 2020", "what was annexed in 2024", "crimes in the past month", "most common crime in the past year", "parking meters by duration", "what is the biggest subdivision", "how many miles of curb and gutter".
+- Yes or no: "is Patterson Rd a truck route", "is 250 Main St in District A" (No when it is in District B; it used to say yes for any district), "is 250 Main St in 81501".
+- "Who maintains the traffic signals", "who owns the street lights": counted by the field that says so. "When is leaf pickup at 250 Main St" gives every pickup date.
+- Typed in a hurry: "hw many parks r there", "bigest park plz", "i need to know what school 250 Main St goes to", "whos my councilman at 250 Main St". Codes like R-4 are left alone.
+- "Zoom to Lincoln Park" goes to the park, not the whole Parks layer.
+- Maps in a local coordinate system (UTM, state plane): a bare x and y is now turned into latitude and longitude correctly, and after an area answer "it" stays the address that was asked about instead of the middle of the area. Found in a real app.
+- A layer that was only a guess gives way to the layer that has the value ("how many honeylocust" after a question about sales). A count is never taken from a layer that merely has a field by that name ("how many manholes").
 - Notes for a widget's maintainer in its README no longer show up as help for the person using it.
 - Hand-off runs only the asked widget's wired action, not every action wired to the trigger.
 - `tools/ask-rest.cjs --service "Name=https://.../MapServer"` asks questions of a whole public map service from the command line, with no app.
