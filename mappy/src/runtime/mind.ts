@@ -797,7 +797,7 @@ export class Mind {
       const before = this.lastAskAt; const keep = { ask: this.lastAsk, reply: this.lastAskReply, layer: this.lastLayer, results: this.lastResults }
       let inner: Reply | null = null
       try { inner = await this.dataQuestion(`how many ${landOf[1]}`, 'ask', ['count']) } catch (err) { inner = null }
-      const found = inner && inner.mood !== 'confused' && this.lastAsk && this.lastAskAt > before ? this.lastAsk : null
+      const found = inner && inner.mood !== 'confused' && this.lastAsk && this.lastAsk !== keep.ask ? this.lastAsk : null
       const e = found ? entries.find(x => x.key === found.key) : null
       if (found && e && /polygon/i.test(String(live.target(e)?.geometryType || ''))) {
         const size = sizeField(schemaOf(live, e).fields)
@@ -813,7 +813,7 @@ export class Mind {
         return { text: `**${e.title}** has no size field, and there are too many shapes to measure here. ${inner!.text}`, mood: 'think', sources: inner!.sources, suggest: [`How many ${landOf[1]}?`] }
       }
       // Not an area layer after all: leave things as they were and read the question the usual way.
-      if (this.lastAskAt > before) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
+      if (this.lastAsk !== keep.ask) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
     }
     // "How many parks are bigger than 10 acres" on a layer with no size field: every shape measured, then compared.
     const sizeCut = only ? null : raw.trim().match(/^(how many|which|list|show(?: me)?|what)\s+(?:of\s+)?(?:the\s+)?(.{2,50}?)\s+(?:(?:are|is)\s+)?(bigger|larger|greater|more|over|above|at least|smaller|less|under|below|at most)\s+(?:than\s+)?([\d.,]+)\s*(acres?|ac|sq(?:uare)?\.? ?(?:ft|feet|foot)|sq(?:uare)?\.? ?mi(?:les?)?)[?.!]*$/i)
@@ -821,7 +821,7 @@ export class Mind {
       const before = this.lastAskAt; const keep = { ask: this.lastAsk, reply: this.lastAskReply, layer: this.lastLayer, results: this.lastResults }
       let inner: Reply | null = null
       try { inner = await this.dataQuestion(`how many ${sizeCut[2]}`, 'ask', ['count']) } catch (err) { inner = null }
-      const found = inner && inner.mood !== 'confused' && this.lastAsk && this.lastAskAt > before ? this.lastAsk : null
+      const found = inner && inner.mood !== 'confused' && this.lastAsk && this.lastAsk !== keep.ask ? this.lastAsk : null
       const e = found ? entries.find(x => x.key === found.key) : null
       if (found && e && /polygon/i.test(String(live.target(e)?.geometryType || '')) && !sizeField(schemaOf(live, e).fields)) {
         let rows: Awaited<ReturnType<typeof rankAreas>> = null
@@ -847,7 +847,7 @@ export class Mind {
           }
         }
       }
-      if (this.lastAskAt > before) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
+      if (this.lastAsk !== keep.ask) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
     }
     // "How many more sales in 2025 than 2024", "are there more trees than parks": two counts, side by side.
     const versus = only ? null : raw.trim().match(/^(?:how many more|how many fewer|(?:are|were) there more|(?:are|were) there fewer|which (?:has|had|is) more[,:]?|compare(?: the)?(?: number| count)? of)\s+(.{2,50}?)\s+(?:than|or|vs\.?|versus|and|to|with)\s+(?:in\s+|the\s+)?(.{2,50}?)[?.!]*$/i)
@@ -857,10 +857,10 @@ export class Mind {
       if (/^(?:19|20)\d{2}$/.test(b) && /\b(?:19|20)\d{2}\b/.test(a)) b = a.replace(/\b(?:19|20)\d{2}\b/, b)
       const before = this.lastAskAt; const keep = { ask: this.lastAsk, reply: this.lastAskReply, layer: this.lastLayer, results: this.lastResults }
       const side = async (words: string): Promise<{ n: number, label: string } | null> => {
-        const at = this.lastAskAt
+        const was = this.lastAsk
         let r: Reply | null = null
         try { r = await this.dataQuestion(`how many ${words}`, 'ask', ['count']) } catch (err) { r = null }
-        if (!r || r.mood === 'confused' || !(this.lastAskAt > at) || !this.lastAsk) return null
+        if (!r || r.mood === 'confused' || this.lastAsk === was || !this.lastAsk) return null
         const n = Number(((r.text.match(/\*\*([\d,]+)\*\*/) || [])[1] || '').replace(/,/g, ''))
         const e = entries.find(x => x.key === this.lastAsk!.key)
         return Number.isFinite(n) && e ? { n, label: `${live.nameOf(e)}${askSaid(this.lastAsk.ask) ? ` (${askSaid(this.lastAsk.ask)})` : ''}` } : null
@@ -883,7 +883,7 @@ export class Mind {
       const before = this.lastAskAt; const keep = { ask: this.lastAsk, reply: this.lastAskReply, layer: this.lastLayer, results: this.lastResults }
       let inner: Reply | null = null
       try { inner = await this.dataQuestion(`how many ${milesOf[2]}`, 'ask', ['count']) } catch (err) { inner = null }
-      const found = inner && inner.mood !== 'confused' && this.lastAsk && this.lastAskAt > before ? this.lastAsk : null
+      const found = inner && inner.mood !== 'confused' && this.lastAsk && this.lastAsk !== keep.ask ? this.lastAsk : null
       const e = found ? entries.find(x => x.key === found.key) : null
       if (found && e && /line/i.test(String(live.target(e)?.geometryType || ''))) {
         const lenField = schemaOf(live, e).fields.find(f => numericField(f) && /length|\blen\b|miles|\bfeet\b|\bft\b/i.test(`${f.name} ${f.alias || ''}`) && !/^shape|code|\bcd\b|_cd$/i.test(f.name))
@@ -902,7 +902,7 @@ export class Mind {
         if (measured) return { text: `**${what}** adds up to about **${far(measured.feet)}**, over ${measured.pieces.toLocaleString()} piece${measured.pieces === 1 ? '' : 's'}.${measured.capped ? ' There are more pieces than I could read, so the real length is longer.' : ''} Measured along the lines on the map, so treat it as an estimate.`, mood: 'pleased', sources: [{ title: e.title, detail: 'measured from the line shapes' }] }
         return { text: `**${e.title}** has no length field, and I could not measure its lines here. ${inner!.text}`, mood: 'think', sources: inner!.sources }
       }
-      if (this.lastAskAt > before) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
+      if (this.lastAsk !== keep.ask) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
     }
     // "How many vacant parcels" when Vacant Parcels is a group (Residential, Commercial, Agricultural): each layer counted, and the total.
     const groupAsk = only ? null : raw.trim().match(/^(?:(how many|count(?: the| of| up)?|number of|total number of|list(?: the| all| all the)?|biggest|largest|smallest)\s+)(?:the\s+)?(.{3,50}?)(?:\s+(?:are there|are in (?:the |this )?(?:map|city|town|county)|do (?:we|you) have|exist))?[?.!]*$/i)
@@ -1976,9 +1976,9 @@ export class Mind {
       const before = this.lastAskAt; const keep = { ask: this.lastAsk, reply: this.lastAskReply, layer: this.lastLayer, results: this.lastResults }
       let inner: Reply | null = null
       try { inner = await this.dataQuestion(`how many ${pq.thing}`, 'ask', ['count']) } catch (err) { inner = null }
-      const found = inner && inner.mood !== 'confused' && this.lastAsk && this.lastAskAt > before && this.lastAsk.ask.clauses.length && !this.lastAsk.ask.unknown.length ? this.lastAsk : null
+      const found = inner && inner.mood !== 'confused' && this.lastAsk && this.lastAsk !== keep.ask && this.lastAsk.ask.clauses.length && !this.lastAsk.ask.unknown.length ? this.lastAsk : null
       const hit = found ? live.entries().find(x => x.key === found.key) : null
-      if (this.lastAskAt > before) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
+      if (this.lastAsk !== keep.ask) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
       if (found && hit && !hit.isTable) { e = hit; only = askWhere(found.ask); called = pq.thing.replace(/\b[a-z]/g, c => c.toUpperCase()) }
     }
     if (!e || e.isGroup || e.isTable) return null
