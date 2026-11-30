@@ -627,6 +627,8 @@ export class Mind {
     // A widget the builder wired, asked for by name with a place, comes before his own readings of the same words.
     const handed = await this.sendPlaceQuestion(input)
     if (handed) { this.lastReply = handed; return handed }
+    const around = await this.nearbyQuestion(input)
+    if (around) { this.lastReply = around; return around }
     const followed = await this.followAsk(input)
     if (followed) { this.lastReply = followed; return followed }
     let reply = (await this.serverClaudeCommand(input)) || (await this.claudeFollowUp(input)) || this.assistantCommand(input) || await this.mcpCommand(text) || await this.portalCommand(text)
@@ -2965,6 +2967,47 @@ export class Mind {
   }
 
   /**
+   * "What is near City Hall", "what is around 250 Main St", "what is within 1000 ft of here": every
+   * layer in the map counted around the one spot, so a person sees what there is to ask about.
+   */
+  private async nearbyQuestion (input: string): Promise<Reply | null> {
+    const live = this.ctx.live
+    if (!live.ready || !this.ctx.featureSearch || /^__/.test(input)) return null
+    const t = input.trim().replace(/[?.!]+$/, '')
+    let m = t.match(/^(?:what(?:'s|s| is| else is)?|anything|is there anything|show me what(?:'s| is)|tell me what(?:'s| is)) (?:near(?:by)?(?: to)?|around|close to|next to|in the area of|in the neighbou?rhood of)\s+(.+)$/i)
+    let feet = 500; let said = '500 ft'
+    if (!m) {
+      const w = t.match(/^(?:what(?:'s|s| is| else is)?|anything|is there anything|show me what(?:'s| is)) within (.+?) of\s+(.+)$/i)
+      const d = w ? distanceSwap(w[1]) : null
+      if (!w || !d) return null
+      feet = d.feet; said = d.said; m = [w[0], w[2]] as any
+    }
+    const place = String(m![1]).trim()
+    if (!place || place.split(/\s+/).length > 10) return null
+    let spot: { label: string, at: [number, number] } | null = null
+    try { spot = await this.locate(/^(?:me|here|this|this spot|my location)$/i.test(place) ? 'here' : place) } catch (e) { spot = null }
+    if (!spot) return null
+    const layers = live.entries().filter(e => !e.isGroup && !e.isTable && live.canAsk(e) && typeof live.target(e)?.queryFeatureCount === 'function').slice(0, 40)
+    const counts = await Promise.all(layers.map(async e => ({ e, n: await live.countNear(e, spot!.at, feet) })))
+    // An area layer with exactly one hit is almost always the area the spot is in (its zip code, its district):
+    // that is "what is at", not "what is near". Things come first, most of them first.
+    const isArea = (e: LayerEntry): boolean => /polygon/i.test(String(live.target(e)?.geometryType || ''))
+    const have = counts.filter(c => (c.n || 0) > 0 && !(isArea(c.e) && c.n === 1)).sort((a, b) => Number(isArea(a.e)) - Number(isArea(b.e)) || (b.n as number) - (a.n as number))
+    try { await live.showPlaces(spot.at, [], {}) } catch (e) { }
+    this.lastPlace = { label: spot.label, lat: spot.at[0], lon: spot.at[1], at: Date.now() }
+    if (!have.length) return { text: `Nothing in this map's layers is within ${said} of ${spot.label}.`, mood: 'think', suggest: [`What is within 1000 ft of ${place}`] }
+    const lines = have.slice(0, 14).map(c => `- ${live.nameOf(c.e)}: ${(c.n as number).toLocaleString()}`)
+    const pick = have.filter(c => !/polygon/i.test(String(live.target(c.e)?.geometryType || '')))[0] || have[0]
+    return {
+      text: `Within ${said} of **${spot.label}**:\n${lines.join('\n')}${have.length > 14 ? `\n...and ${have.length - 14} more layers.` : ''}`,
+      mood: 'pleased',
+      sources: [{ title: 'Layers in this app', detail: `Counted within ${said}` }],
+      actions: [{ type: 'ask', q: `${live.nameOf(pick.e)} within ${said} of ${spot.at[0].toFixed(6)}, ${spot.at[1].toFixed(6)}`, label: `Show the ${live.nameOf(pick.e).toLowerCase()}` }],
+      suggest: [`What is at ${place}`]
+    }
+  }
+
+  /**
    * "What is at 250 Main St", "what is here": every area layer in the map asked about the one spot,
    * the parcel first. One line per layer that has something there.
    */
@@ -4753,11 +4796,16 @@ export class Mind {
     const info = live.info(e)
     const hint = this.ctx.hints.get(e.key)
     const names = info.fields.length ? info.fields.map(f => fieldLabel(f)) : (hint?.fields || []).map(f => f[1])
-    const useful = names.filter(n => !/^(objectid|globalid|shape|shape[._].*|fid)$/i.test(n))
+    const useful = names.filter(n => !/^(?:object ?id|global ?id|shape|shape[._ ].*|fid|esri_oid)$/i.test(n.trim()))
     const d = this.ctx.index.getById((e.isTable ? 'table:' : 'layer:') + e.key)
     const desc = d && d.text ? clip(d.text.split(' Fields:')[0], 260) : ''
+    // What kind of thing it is and how many there are, when the service says.
+    const shape = e.isTable ? 'table' : /polygon/i.test(String(t?.geometryType || '')) ? 'layer of areas' : /line/i.test(String(t?.geometryType || '')) ? 'layer of lines' : /point/i.test(String(t?.geometryType || '')) ? 'layer of points' : 'layer'
+    let n: number | null = null
+    try { n = await withTimeout(live.count(e, false), 5000) as number | null } catch (err) { n = null }
+    const size = n != null && Number.isFinite(n) ? ` with ${Number(n).toLocaleString()} record${n === 1 ? '' : 's'}` : ''
     return {
-      text: `**${e.title}**${e.depth ? ` (in ${e.path.split(' > ').slice(0, -1).join(' > ')})` : ''} ${desc ? '- ' + desc + ' ' : ''}${useful.length ? `It has ${useful.length} fields: ${clip(useful.join(', '), 600)}.` : "I couldn't read its fields."}`,
+      text: `**${e.title}** is a ${shape}${size}${e.depth ? `, in ${e.path.split(' > ').slice(0, -1).join(' > ')}` : ''}${live.isVisible(e) || e.isTable ? '' : ' (off right now)'}. ${desc && !/^a (?:layer|table)\b/i.test(desc) ? desc + ' ' : ''}${useful.length ? `It has ${useful.length} field${useful.length === 1 ? '' : 's'}: ${clip(useful.join(', '), 600)}.` : "I couldn't read its fields."}`,
       mood: 'talk',
       actions: [this.ctx.openInTable ? this.tableAction(e, {}) : { type: 'ask', q: `show table ${e.key}`, label: 'Browse rows' }, ...(!e.isTable ? [{ type: 'zoomLayer' as const, id: e.key, label: 'Zoom to it' }] : []), { type: 'reveal', id: e.key, label: 'Show in the layer list' }]
     }

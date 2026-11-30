@@ -193,6 +193,8 @@ const RULES: Rule[] = [
   [new RegExp('^(?:hide|remove|disable)\\s+' + ART + '(.+?)\\s+layer' + TAIL, 'i'), (m, raw) => ({ name: 'layerOff', target: clean(m[1]), raw })],
   [/\b(?:opacity|transparency)\b.*?\b(?:of|for|on)\s+(?:the\s+)?(.+?)\s+(?:to\s+)?(\d{1,3})\s*%?/i, (m, raw) => ({ name: 'opacity', target: clean(m[1]), value: m[2], raw })],
   [/^(?:set|make)\s+(?:the\s+)?(.+?)\s+(?:opacity|transparency)?\s*(?:to\s+)?(\d{1,3})\s*%/i, (m, raw) => ({ name: 'opacity', target: clean(m[1]), value: m[2], raw })],
+  // "What is the trees layer", "describe the solar installations layer", "tell me about the parks layer".
+  [/^(?:what(?:'s| is)|describe|explain|tell me about|what do you know about|info(?:rmation)? (?:on|about))\s+(?:the\s+)?(.+?)\s+(?:layer|layers|dataset|data layer)[?.!]*$/i, (m, raw) => ({ name: 'fields', target: clean(m[1]), raw })],
   [/^(?:what(?:'s| is| are)?\s+(?:in|inside)|fields (?:in|of|for)|attributes (?:in|of|for)|columns (?:in|of|for)|describe(?: the)? layer|what (?:data|info|information|details|attributes|fields|columns) (?:is|are) (?:in|on|stored in|kept in))\s+(?:the\s+)?(.+?)(?:\s+layer)?[?.!]*$/i, (m, raw) => ({ name: 'fields', target: clean(m[1]), raw })],
   [/^(?:how many|count(?: the)?|number of)\s+(.+?)(?:\s+(?:are|is) (?:there|on the map|in view|visible|here))?(?:\s+(?:in total|altogether|overall|total|all together|in all))?[?.!]*$/i, (m, raw) => ({ name: 'count', target: clean(m[1]).replace(/\s+(?:in total|altogether|overall|total|all together|in all)$/i, ''), scope: /in view|visible|here|on screen/i.test(raw) ? 'view' : undefined, raw })],
 
