@@ -845,6 +845,19 @@ export class LiveMap {
     return score >= 0.75 ? pick : null
   }
 
+  /** How many features of a layer are within `feet` of a spot ([latitude, longitude]). Null when the layer cannot say. */
+  async countNear (e: LayerEntry, at: [number, number], feet: number): Promise<number | null> {
+    const t = this.target(e)
+    if (!t || typeof t.queryFeatureCount !== 'function') return null
+    try {
+      const q: any = t.createQuery ? t.createQuery() : { where: t.definitionExpression || '1=1' }
+      q.geometry = { type: 'point', x: at[1], y: at[0], spatialReference: { wkid: 4326 } }
+      q.spatialRelationship = 'intersects'; q.distance = feet; q.units = 'feet'
+      const n = Number(await withTimeout(t.queryFeatureCount(q), 10000))
+      return Number.isFinite(n) ? n : null
+    } catch (err) { return null }
+  }
+
   /** Every feature of a layer at a spot (areas that overlap each give one), up to `max`. Throws when the layer cannot be asked. */
   async featuresAt (e: LayerEntry, at: any, max = 4): Promise<any[]> {
     const view = this.view

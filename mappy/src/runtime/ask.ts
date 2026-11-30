@@ -131,6 +131,57 @@ export async function lineLength (live: LiveMap, entry: LayerEntry, ask: Ask): P
   return feet > 0 ? { feet, pieces: features.length, capped: !!res?.exceededTransferLimit || features.length >= 500 } : null
 }
 
+/** Area of one polygon in acres, from rings given in longitude and latitude (holes come out, by their winding). */
+export function ringAcres (rings: number[][][]): number {
+  const R = 6378137
+  const rad = Math.PI / 180
+  let total = 0
+  for (const ring of rings) {
+    let sum = 0
+    for (let i = 0; i < ring.length - 1; i++) {
+      const [x1, y1] = ring[i]; const [x2, y2] = ring[i + 1]
+      sum += (x2 - x1) * rad * (2 + Math.sin(y1 * rad) + Math.sin(y2 * rad))
+    }
+    total += sum * R * R / 2
+  }
+  return Math.abs(total) / 4046.8564224
+}
+
+/**
+ * "Biggest park" on an area layer with no size field: every shape measured, largest (or smallest)
+ * first. Null when it is not an area layer, cannot be measured, or is too big to read whole.
+ */
+export async function rankAreas (live: LiveMap, entry: LayerEntry, order: 'asc' | 'desc', where = ''): Promise<Array<{ label: string, acres: number, graphic: any }> | null> {
+  const target = live.target(entry)
+  if (!target || typeof target.queryFeatures !== 'function' || !/polygon/i.test(String(target.geometryType || ''))) return null
+  const fields = Array.from(target.fields || []) as any[]
+  const name = String(target.displayField && fields.some(f => f.name === target.displayField) ? target.displayField : (fields.find(f => /^(?:name|label|title)$/i.test(f.name)) || fields.find(f => /name/i.test(f.name) && /string/i.test(String(f.type))) || fields.find(f => /string/i.test(String(f.type)) && !hidden(f) && !LINKISH.test(`${f.name} ${f.alias || ''}`) && !/global|guid/i.test(f.name)) || {}).name || '')
+  if (!name || !/^[A-Za-z_][A-Za-z0-9_.]*$/.test(name)) return null
+  const q: any = target.createQuery ? target.createQuery() : { where: target.definitionExpression || '1=1' }
+  q.where = where ? `(${q.where || '1=1'}) AND (${where})` : (q.where || '1=1')
+  q.outFields = [name, ...(target.objectIdField ? [target.objectIdField] : [])]
+  q.returnGeometry = true
+  q.outSpatialReference = { wkid: 4326 }
+  q.num = 2000
+  const res: any = await withTimeout(target.queryFeatures(q), 20000)
+  const features = Array.from(res?.features || []) as any[]
+  if (!features.length || res?.exceededTransferLimit || features.length >= 2000) return null
+  const rows: Array<{ label: string, acres: number, graphic: any }> = []
+  for (const g of features) {
+    const label = String(g.attributes?.[name] ?? '').trim()
+    const sr = g.geometry?.spatialReference || res?.spatialReference || { wkid: 4326 }
+    const rings: number[][][] = []
+    for (const ring of Array.isArray(g.geometry?.rings) ? g.geometry.rings : []) {
+      const out: number[][] = []
+      for (const v of ring) { const at = Array.isArray(v) ? toLatLon({ x: v[0], y: v[1], spatialReference: sr }) : null; if (!at) return null; out.push([at[1], at[0]]) }
+      rings.push(out)
+    }
+    const acres = ringAcres(rings)
+    if (label && acres > 0) rows.push({ label, acres, graphic: g })
+  }
+  return rows.length ? rows.sort((a, b) => order === 'asc' ? a.acres - b.acres : b.acres - a.acres) : null
+}
+
 /**
  * "Longest street" on a line layer with no length field: every line measured, pieces with the same
  * name added up, longest (or shortest) first. Null when it cannot be measured or the layer is too big to read whole.

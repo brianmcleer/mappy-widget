@@ -1505,7 +1505,7 @@ test('closest and within from the app\'s own layers when no server has a tool fo
   assert.equal(r.results.length, 2)
   assert.equal(asked[0].units, 'feet')
   const w = await mind.respond('parcels within 500 ft of 1138 White Ave')
-  assert.match(w.text, /\*\*2 Parcels\*\* within 500 ft of 1138 White Ave/)
+  assert.match(w.text, /\*\*2 Parcels\*\* are within 500 ft of 1138 White Ave/)
   // No place yet: asks where.
   const ask = await mind.respond('closest parcel')
   assert.match(ask.text, /Closest to where/)

@@ -80,8 +80,8 @@ import { readAsk, mentionedLayer, askWhere, askSaid, namedFeature, fieldFor } fr
 import type { AskLayer } from '../brain/ask'
 import type { QueryField } from '../brain/analysis'
 import type { Ask } from '../brain/ask'
-import { numericField } from '../brain/analysis'
-import { lineLength, rankLines, schemaOf, loadValues, runAsk, probeText } from './ask'
+import { numericField, sizeField } from '../brain/analysis'
+import { lineLength, rankLines, rankAreas, schemaOf, loadValues, runAsk, probeText } from './ask'
 import { parseCare, contactActions, contactText, stuckLine, readMisses, addMiss, missesText, missesMail, missesCsv, maskNumbers, worthKeeping, privacyText } from '../brain/care'
 import type { Contact, Miss } from '../brain/care'
 import { readSend, sendChip } from '../brain/sendPlace'
@@ -770,6 +770,12 @@ export class Mind {
         }
       }
     }
+    // "Biggest park", "smallest district": an area layer with no size field is measured from its shapes.
+    if (!ask && !only && named && /\b(biggest|largest|hugest|smallest|tiniest|littlest)\b/i.test(raw) && raw.trim().split(/\s+/).length <= 9) {
+      const e = entries.find(x => x.key === named.layer.key)
+      const measured = e && !sizeField(schemaOf(live, e).fields) ? await this.measuredRank(raw, e) : null
+      if (measured) return measured
+    }
     if (!ask || (only && !only.includes(ask.kind))) return null
     const entry = entries.find(e => e.key === ask!.layer)
     if (!entry) return null
@@ -798,6 +804,8 @@ export class Mind {
     try {
       // A scope limits the layer to a place ("within 300 ft of ..."); follow-ups keep it.
       const reply = await runAsk(scope ? scope.live : live, entry, ask, this.ctx.maxResults, scope ? { said: scope.said, narrowed: scope.narrowed } : undefined)
+      // A size field that holds nothing: the shapes are measured instead.
+      if (ask.kind === 'top' && !scope && !ask.clauses.length && / to rank by\.$/.test(reply.text) && ask.field && sizeField([ask.field]) === ask.field) { const m = await this.measuredRank(ask.order === 'asc' ? 'smallest' : 'biggest', entry); if (m) return m }
       this.lastLayer = entry.path
       this.lastAsk = { ask, key: entry.key, scope }
       this.lastAskReply = reply
@@ -1663,8 +1671,14 @@ export class Mind {
     this.lastResults = results
     try { await live.showPlaces(origin, rows.map(r => r.latLon), { line: !within && rows.length > 0 }) } catch (err) { }
     const first = rows[0]
+    // The list is cut at a handful; the count is not. "37 trees", not "10+".
+    let total: number | null = rows.length < limit ? rows.length : null
+    if (within && total === null) total = await live.countNear(e, origin, pq.feet || 500)
+    const many = total !== null && total > rows.length
     const text = within
-      ? `**${rows.length}${rows.length >= limit ? '+' : ''} ${e.title}** within ${ft(pq.feet || 500)} of ${where}, nearest first.`
+      ? total !== null
+        ? `**${total.toLocaleString()} ${total === 1 ? e.title.replace(/s$/i, '') : e.title}** ${total === 1 ? 'is' : 'are'} within ${ft(pq.feet || 500)} of ${where}${many ? `. Here are the nearest ${rows.length}.` : rows.length > 1 ? ', nearest first.' : '.'}`
+        : `**${rows.length}+ ${e.title}** within ${ft(pq.feet || 500)} of ${where}, nearest first.`
       : `The closest **${e.title.replace(/s$/i, '')}** to ${where} is **${name(first.graphic)}**, ${first.feet < 1 ? 'right there' : ft(first.feet) + ' away'}${rows.length > 1 ? `; then ${rows.slice(1, 3).map(r => `${name(r.graphic)} (${ft(r.feet)})`).join(', ')}` : ''}.`
     this.lastLayer = e.path
     return {
@@ -2792,6 +2806,26 @@ export class Mind {
     const place = await this.locate(words)
     if (place) return fromPlace(place.at, place.label)
     return read.notify ? { text: `I could not find “${clip(words, 60)}” as a place or as something on this map.`, mood: 'confused' } : null
+  }
+
+  /** The biggest or smallest areas of a layer, measured from their shapes: for layers with no size field, or one that is empty. */
+  private async measuredRank (raw: string, e: LayerEntry): Promise<Reply | null> {
+    const live = this.ctx.live
+    const order = /smallest|tiniest|littlest/i.test(raw) ? 'asc' : 'desc'
+    let rows: Awaited<ReturnType<typeof rankAreas>> = null
+    try { rows = await rankAreas(live, e, order) } catch (err) { }
+    if (!rows) return null
+    const big = (acres: number): string => acres >= 6400 ? `${(acres / 640).toFixed(acres >= 64000 ? 0 : 1)} sq mi` : acres >= 10 ? `${Math.round(acres).toLocaleString()} acres` : acres >= 0.1 ? `${acres.toFixed(1)} acres` : `${Math.round(acres * 43560).toLocaleString()} sq ft`
+    const word = (raw.match(/\b(biggest|largest|hugest|smallest|tiniest|littlest)\b/i) || ['', order === 'asc' ? 'smallest' : 'biggest'])[1].toLowerCase()
+    this.lastLayer = e.path
+    this.lastResults = rows.slice(0, 8).map(r => ({ entry: e, graphic: r.graphic, label: r.label, detail: big(r.acres) }))
+    this.lastResultsAt = Date.now()
+    try { await live.show(this.lastResults[0]) } catch (err) { }
+    return {
+      text: `The ${word} in **${e.title}** is **${rows[0].label}**: about ${big(rows[0].acres)}.${rows.length > 1 ? ` Next: ${rows.slice(1, 3).map(r => `${r.label} (${big(r.acres)})`).join(', ')}.` : ''} Measured from the shapes on the map.`,
+      mood: 'pleased', sources: [{ title: e.title, detail: 'measured from the shapes' }], results: this.lastResults,
+      table: { columns: [e.title, 'Size'], rows: rows.slice(0, 8).map(r => [r.label, big(r.acres)]) }
+    }
   }
 
   // ------------------------------------------------------------ a place handed to another widget
