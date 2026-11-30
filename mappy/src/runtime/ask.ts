@@ -90,7 +90,7 @@ function sayMeasure (f: QueryField, v: any): string {
 const nounOf = (title: string): { one: string, many: string } => {
   // "All Businesses" reads as "businesses" in a sentence.
   const many = title.toLowerCase().replace(/^all (?=\S)/, '')
-  return { one: /ies$/.test(many) ? many.replace(/ies$/, 'y') : /(?:ss|us|is)$/.test(many) ? many : many.replace(/s$/, ''), many: /s$/.test(many) ? many : many + (/(?:ing|ation)$/.test(many) ? ' areas' : ' records') }
+  return { one: /ies$/.test(many) ? many.replace(/ies$/, 'y') : /(?:ss|us|is)$/.test(many) ? many : many.replace(/s$/, ''), many: /s$/.test(many) ? many : many + (/(?:zoning|planning|annexation|floodplain|flooding|housing|parking)$/.test(many) ? ' areas' : /(?:lodging|dining|shopping|camping)$/.test(many) ? ' places' : /(?:ing|ation)$/.test(many) ? ' areas' : ' records') }
 }
 const listOut = (items: string[]): string => items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
 
