@@ -166,7 +166,7 @@ export function ringAcres (rings: number[][][]): number {
  * "Biggest park" on an area layer with no size field: every shape measured, largest (or smallest)
  * first. Null when it is not an area layer, cannot be measured, or is too big to read whole.
  */
-export async function rankAreas (live: LiveMap, entry: LayerEntry, order: 'asc' | 'desc', where = ''): Promise<Array<{ label: string, acres: number, graphic: any }> | null> {
+export async function rankAreas (live: LiveMap, entry: LayerEntry, order: 'asc' | 'desc', where = '', unnamed = false): Promise<Array<{ label: string, acres: number, graphic: any }> | null> {
   const target = live.target(entry)
   if (!target || typeof target.queryFeatures !== 'function' || !/polygon/i.test(String(target.geometryType || ''))) return null
   const fields = Array.from(target.fields || []) as any[]
@@ -192,7 +192,7 @@ export async function rankAreas (live: LiveMap, entry: LayerEntry, order: 'asc' 
       rings.push(out)
     }
     const acres = ringAcres(rings)
-    if (label && acres > 0) rows.push({ label, acres, graphic: g })
+    if ((label || unnamed) && acres > 0) rows.push({ label, acres, graphic: g })
   }
   return rows.length ? rows.sort((a, b) => order === 'asc' ? a.acres - b.acres : b.acres - a.acres) : null
 }

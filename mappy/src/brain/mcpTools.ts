@@ -186,9 +186,9 @@ export function parsePlaceQuestion (input: string): PlaceQuestion | null {
   if (zoneIs && looksLikePlace(zoneIs[2]) && !/^(?:time|day)$/i.test(zoneIs[1])) return { kind: 'at', thing: zoneIs[1], ...cleanPlace(zoneIs[2]) }
   const theXOf = q.match(/^(?:what(?:'s|s| is| are)|show me|tell me|give me|find|get)\s+(?:the\s+)?(.+?)\s+(?:of|at|for|on)\s+(.+)$/i)
   if (theXOf && looksLikePlace(theXOf[2]) && cleanThing(theXOf[1])) return { kind: 'at', thing: cleanThing(theXOf[1]), ...cleanPlace(theXOf[2]) }
-  const inA = q.match(/^(?:is|are)\s+(.+?)\s+(?:in|inside|within|part of|located in)\s+(?:a|an|the)?\s*(.+)$/i)
+  const inA = q.match(/^(?:is|are)\s+(.+?)\s+(?:in|inside|within|part of|located in)\s+(?:(?:an|a|the)\s+)?(.+)$/i)
   if (inA && looksLikePlace(inA[1])) return { kind: 'at', thing: inA[2], yesNo: true, ...cleanPlace(inA[1]) }
-  const inB = q.match(/^(?:does|do)\s+(.+?)\s+(?:sit|fall|lie)\s+(?:in|inside|within)\s+(?:a|an|the)?\s*(.+)$/i)
+  const inB = q.match(/^(?:does|do)\s+(.+?)\s+(?:sit|fall|lie)\s+(?:in|inside|within)\s+(?:(?:an|a|the)\s+)?(.+)$/i)
   if (inB && looksLikePlace(inB[1])) return { kind: 'at', thing: inB[2], yesNo: true, ...cleanPlace(inB[1]) }
   const at = q.match(/^(?:what(?:'s|s| is)(?: there)? at|tell me about|what do you know about|info(?:rmation)? (?:on|about|for)|property report (?:for|on)|report (?:for|on)|look up|lookup)\s+(.+)$/i)
   if (at && looksLikePlace(at[1])) return { kind: 'at', ...cleanPlace(at[1]) }

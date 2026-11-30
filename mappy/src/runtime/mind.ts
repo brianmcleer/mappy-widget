@@ -730,6 +730,57 @@ export class Mind {
         } catch (err) { }
       }
     }
+    // "How much land is zoned R-4", "total area of the parks": the things are found as for "how many", then their sizes added up.
+    const landOf = only ? null : raw.trim().match(/^(?:how much (?:land|area|acreage|space|ground)|how many (?:acres|square (?:feet|miles))|(?:what is |what's |whats )?(?:the )?total (?:area|acreage|acres|land|size))\s+(?:(?:is|are|of|in|for|do|does)\s+)?(?:there\s+)?(?:(?:in|of|for)\s+)?(?:the\s+)?(.{2,60}?)(?:\s+(?:cover|covers|take up|takes up))?[?.!]*$/i)
+    if (landOf) {
+      const before = this.lastAskAt; const keep = { ask: this.lastAsk, reply: this.lastAskReply, layer: this.lastLayer, results: this.lastResults }
+      let inner: Reply | null = null
+      try { inner = await this.dataQuestion(`how many ${landOf[1]}`, 'ask', ['count']) } catch (err) { inner = null }
+      const found = inner && inner.mood !== 'confused' && this.lastAsk && this.lastAskAt > before ? this.lastAsk : null
+      const e = found ? entries.find(x => x.key === found.key) : null
+      if (found && e && /polygon/i.test(String(live.target(e)?.geometryType || ''))) {
+        const size = sizeField(schemaOf(live, e).fields)
+        if (size) return await this.answerAsk({ ...found.ask, kind: 'stat', stat: 'sum', field: size }, e)
+        let rows: Awaited<ReturnType<typeof rankAreas>> = null
+        try { rows = await rankAreas(live, e, 'desc', askWhere(found.ask), true) } catch (err) { }
+        const what = askSaid(found.ask) ? `${e.title} (${askSaid(found.ask)})` : e.title
+        if (rows) {
+          const acres = rows.reduce((n, r) => n + r.acres, 0)
+          const big = acres >= 6400 ? `${(acres / 640).toFixed(acres >= 64000 ? 0 : 1)} sq mi (${Math.round(acres).toLocaleString()} acres)` : acres >= 10 ? `${Math.round(acres).toLocaleString()} acres` : acres >= 0.1 ? `${acres.toFixed(1)} acres` : `${Math.round(acres * 43560).toLocaleString()} sq ft`
+          return { text: `**${what}** covers about **${big}**, adding up ${rows.length.toLocaleString()} shape${rows.length === 1 ? '' : 's'}. Measured from the shapes on the map, so treat it as an estimate.`, mood: 'pleased', sources: [{ title: e.title, detail: 'measured from the shapes' }], suggest: [`How many ${landOf[1]}?`] }
+        }
+        return { text: `**${e.title}** has no size field, and there are too many shapes to measure here. ${inner!.text}`, mood: 'think', sources: inner!.sources, suggest: [`How many ${landOf[1]}?`] }
+      }
+      // Not an area layer after all: leave things as they were and read the question the usual way.
+      if (this.lastAskAt > before) { this.lastAsk = keep.ask; this.lastAskReply = keep.reply; this.lastLayer = keep.layer; this.lastResults = keep.results; this.lastAskAt = before }
+    }
+    // "How many vacant parcels" when Vacant Parcels is a group (Residential, Commercial, Agricultural): each layer counted, and the total.
+    const groupAsk = only ? null : raw.trim().match(/^(?:(how many|count(?: the| of| up)?|number of|total number of|list(?: the| all| all the)?|biggest|largest|smallest)\s+)(?:the\s+)?(.{3,50}?)(?:\s+(?:are there|are in (?:the |this )?(?:map|city|town|county)|do (?:we|you) have|exist))?[?.!]*$/i)
+    if (groupAsk) {
+      const want = flat(groupAsk[2]).replace(/s$/, '')
+      const group = live.entries().find(g => g.isGroup && flat(g.title).replace(/s$/, '') === want && !entries.some(e => flat(e.title).replace(/s$/, '') === want))
+      const kids = group ? entries.filter(e => !e.isTable && e.ancestors.includes(live.target(group)) && live.canAsk(e)) : []
+      if (group && kids.length >= 2 && kids.length <= 30) {
+        const names = kids.map(k => k.title)
+        const one = `${kids[0].title} ${group.title}`.toLowerCase()
+        if (/^(?:how many|count|number|total)/i.test(groupAsk[1])) {
+          const counts = await Promise.all(kids.map(async k => { try { const t: any = live.target(k); const q: any = t.createQuery ? t.createQuery() : { where: '1=1' }; return Number(await t.queryFeatureCount(q)) } catch (err) { return NaN } }))
+          const good = counts.filter(n => Number.isFinite(n))
+          if (good.length) {
+            const total = good.reduce((a, b) => a + b, 0)
+            const missed = counts.length - good.length
+            this.lastLayer = group.path
+            return {
+              text: `There are **${total.toLocaleString()}** ${group.title.toLowerCase()} across ${good.length} layers.${missed ? ` ${missed} layer${missed === 1 ? '' : 's'} did not answer, so the real number may be higher.` : ''}`,
+              mood: 'acknowledge', sources: [{ title: group.title, detail: `Live layer queries · ${new Date().toLocaleTimeString()}` }],
+              table: { columns: [group.title, 'Count'], rows: kids.map((k, i) => [k.title, Number.isFinite(counts[i]) ? counts[i].toLocaleString() : 'no answer']) },
+              suggest: [`How many ${one}?`]
+            }
+          }
+        }
+        return { text: `**${group.title}** is a group of ${kids.length} layers: ${names.slice(0, 12).join(', ')}${names.length > 12 ? `, and ${names.length - 12} more` : ''}. Ask about one of them, like “${groupAsk[1].toLowerCase().replace(/\s+(?:the|of|up|all|all the)$/, '')} ${one}”.`, mood: 'talk', suggest: [`How many ${group.title.toLowerCase()}?`, `Show ${group.title}`] }
+      }
+    }
     const last = entries.find(e => e.path === this.lastLayer)
     const why: { ungrounded?: boolean } = {}
     const read = (): Ask | null => { try { return readAsk(raw, schemas, { fallback: last?.key, why }) } catch (e) { return null } }
@@ -799,6 +850,11 @@ export class Mind {
         if (parseAnalysis(raw)) return null
         const fields = schemas.find(x => x.key === entry.key)!.fields.filter(f => !/oid|geometry|global/i.test(f.type || '') && !/^shape|objectid|globalid/i.test(f.name)).slice(0, 10).map(f => fieldLabel(f))
         this.lastLayer = entry.path
+        // A layer sorted by a short list (zoning codes, types): the list itself is the most useful thing to show.
+        const sc = schemas.find(x => x.key === entry.key)!
+        const ownWord = (f: any): boolean => flat(fieldLabel(f)).split(' ').some(w => w.length >= 4 && flat(entry.title).split(' ').includes(w))
+        const kinds = Object.entries(sc.values || {}).map(([name, list]) => ({ f: sc.fields.find(f => f.name === name), list: (list as any[]).map(v => String(v)).filter(Boolean) })).filter(x => x.f && x.list.length >= 2 && x.list.length <= 60 && !/url|link|http|name|label|title|address|owner/i.test(`${x.f!.name} ${x.list[0]}`) && (x.f!.name !== sc.displayField || ownWord(x.f))).sort((a, b) => Number(ownWord(b.f)) - Number(ownWord(a.f)) || b.list.length - a.list.length)[0]
+        if (kinds && /[a-z]/i.test(ask.unknown.join(''))) return { text: `I looked in **${entry.title}** but could not match “${ask.unknown.join(' ')}” to anything there, so I did not guess. ${fieldLabel(kinds.f!)} can be: ${kinds.list.slice(0, 30).join(', ')}${kinds.list.length > 30 ? `, and ${kinds.list.length - 30} more` : ''}.`, mood: 'confused', suggest: [`What fields does ${entry.title} have?`, `How many ${entry.title}?`] }
         return { text: `I looked in **${entry.title}** but could not match “${ask.unknown.join(' ')}” to anything there, so I did not guess. It has: ${fields.join(', ')}.`, mood: 'confused', suggest: [`What fields does ${entry.title} have?`, `How many ${entry.title}?`] }
       }
     }
@@ -2290,7 +2346,7 @@ export class Mind {
       else if (e) {
         const under = (x: LayerEntry): boolean => x.ancestors.includes(live.target(e))
         const kids = live.entries().filter(x => !x.isGroup && !x.isTable && under(x) && live.canAsk(x) && /polygon/i.test(String(live.target(x)?.geometryType || '')) && typeof live.target(x)?.queryFeatures === 'function')
-        if (kids.length) { entries = kids.slice(0, 6); fromGroup = e }
+        if (kids.length) { entries = kids.slice(0, 30); fromGroup = e }
       }
     }
     // "Who owns this" with a parcel's popup open: answer from that feature, no lookup needed.
@@ -2324,8 +2380,12 @@ export class Mind {
     let failed = false
     // Areas that overlap at the spot (a district and an at-large seat), and each layer of a group, all answer.
     const others: Array<{ entry: LayerEntry, g: any }> = []
-    for (const e of g ? [] : entries.slice(0, fromGroup ? 6 : 3)) {
+    // The layers of a group are asked together (a group can hold a dozen); the others one after another, best first.
+    const asked = new Map<LayerEntry, any[] | null>()
+    if (fromGroup && !g) await Promise.all(entries.map(async e => { try { asked.set(e, await live.featuresAt(e, spot.at, 4)) } catch (err) { asked.set(e, null) } }))
+    for (const e of g ? [] : entries.slice(0, fromGroup ? 30 : 3)) {
       let found: any[] = []
+      if (asked.has(e)) { const got = asked.get(e); if (got === null) { failed = true; continue } found = got as any[] } else
       try { found = parcelish ? [await live.featureAt(e, spot.at, true)].filter(Boolean) : await live.featuresAt(e, spot.at, 4) } catch (err) { failed = true; continue }
       if (!found.length) continue
       if (!g) { g = found[0]; entry = e; for (const x of found.slice(1)) others.push({ entry: e, g: x }); if (!fromGroup) break } else for (const x of found) others.push({ entry: e, g: x })
@@ -2382,6 +2442,8 @@ export class Mind {
     else if (several) reply.text = several
     else if (named) reply.text = (answer.also ? placeFact(spot.label, thing || pq.thing || '', entry.title, answer.field || '', named, q).replace(/\.$/, '') + ` (${answer.also}).` : placeFact(spot.label, thing || pq.thing || '', entry.title, answer.field || '', named, q))
     else reply.text = `${spot.label} is in ${entry.title}.`
+    // One layer of a group answered (annexations kept one layer per year): its name is part of the answer.
+    if (fromGroup && !several && named && !pq.yesNo && !flood && !reply.text.includes(entry.title)) reply.text = reply.text.replace(/\.$/, '') + `, in the ${fromGroup.title} layer **${entry.title}**.`
     reply.text += '\n\nThe details are open on the map.'
     // Offer what was not just asked, about the same place.
     // The place by its name ("1138 White Ave"), never its coordinates, so a chip reads well and works.
@@ -2765,6 +2827,8 @@ export class Mind {
       if (read.per && !anchor.area) return { text: `Counting per ${clip(read.anchor, 40)} needs a layer of areas (districts, zones, wards), and that is not one.`, mood: 'confused' }
       if (read.relation === 'in' && !anchor.area) return explicit ? { text: `“${clip(read.anchor, 50)}” is not an area on this map, so nothing can be in it. Try “within 500 ft of ${clip(read.anchor, 40)}”.`, mood: 'confused' } : null
       if (anchor.capped) {
+        // "What zoning has the most parcels" where the zoning layer is itself one row per parcel: its own kinds, counted.
+        if (/\b(?:has|have) the (?:most|fewest|least)\b/i.test(text)) { try { const own = await this.dataQuestion(text, 'ask', ['group']); if (own && own.mood !== 'confused') return own } catch (err) { } }
         return { text: `That would compare against ${anchor.capped.toLocaleString()} ${clip(read.anchor, 40)}, and I stop at ${MAX_ANCHORS} so the map service is not flooded. Narrow that side (a type, a status, one area) and ask again.`, mood: 'think' }
       }
       if (!anchor.geoms.length) return { text: `Nothing on this map matches “${clip(read.anchor, 60)}”, so there is nothing to measure from.`, mood: 'think' }
@@ -4559,6 +4623,10 @@ export class Mind {
     if (exact.length) return prefer(exact)
     const byPath = all.filter(e => flat(e.path).endsWith(f) || flat(e.path.replace(/ > /g, ' ')) === f)
     if (byPath.length) return prefer(byPath)
+    // "2025 annexations" for the layer "2025" under "Annexations": the same words as the path, in any order.
+    const bag = (t: string) => flat(t.replace(/ > /g, ' ')).split(' ').filter(Boolean).map(sing).sort().join(' ')
+    const anyOrder = f.includes(' ') ? all.filter(e => e.depth > 0 && (bag(e.path) === bag(f) || bag(`${e.parentTitle || ''} ${e.title}`) === bag(f))) : []
+    if (anyOrder.length) return prefer(anyOrder)
     // "hydrants in water" -> path match on both words.
     const parts = f.split(/\s+(?:in|under|inside)\s+/)
     if (parts.length === 2) {
@@ -4870,12 +4938,11 @@ export class Mind {
     if (doc && doc.score >= 2) return { text: doc.doc.text, mood: 'talk', sources: [{ title: doc.doc.title, detail: 'Saved deep scan' }] }
     // "What are the zip codes", "what are the land use types": the words with their last one are a layer's own name, so its features are the list.
     const tailWord = (raw.match(/\b(types|kinds|values|codes|categories|classes|options|choices)\b/i) || ['', ''])[1]
-    for (const words of [`${target} ${tailWord}`.trim(), target]) {
-      if (!words) continue
-      try { const listed = await this.listFeatures(words); if (listed) return listed } catch (e) { }
-    }
-    // Or a question his data reader understands another way.
+    const both = `${target} ${tailWord}`.trim()
+    if (both && both !== target) { try { const listed = await this.listFeatures(both); if (listed) return listed } catch (e) { } }
+    // "What are the zoning types": the kinds a layer sorts its things into, read from its data, before the things themselves.
     try { const read = await this.dataQuestion(raw, 'ask'); if (read && read.mood !== 'confused') return read } catch (e) { }
+    if (target) { try { const listed = await this.listFeatures(target); if (listed) return listed } catch (e) { } }
     return { text: `I could not find a list of ${target} values on this map. Ask "what fields does <layer> have" to see what a layer holds.`, mood: 'confused', suggest: ['List layers'] }
   }
 

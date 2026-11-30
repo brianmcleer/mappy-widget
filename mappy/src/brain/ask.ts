@@ -184,6 +184,7 @@ export function mentionedLayer (text: string, layers: AskLayer[]): LayerHit | nu
     if (!title) continue
     const forms = new Set<string>([title, title.replace(/s$/, ''), title.replace(/ies$/, 'y'), title + 's'])
     for (const a of l.aka || []) { const x = a.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); if (x) { forms.add(x); forms.add(x.replace(/s$/, '')); forms.add(x.replace(/ies$/, 'y')) } }
+    const whole = new Set(forms)
     const last = tail(l)
     // "hydrants" for Fire Hydrants, when no other layer ends the same way.
     if (last !== title && last.length >= 4 && tailCount.get(stem(last)) === 1) { forms.add(last); forms.add(last.replace(/s$/, '')); forms.add(last + 's') }
@@ -193,7 +194,9 @@ export function mentionedLayer (text: string, layers: AskLayer[]): LayerHit | nu
     for (const form of forms) {
       if (form.length < 3) continue
       const at = t.indexOf(` ${form} `)
-      if (at >= 0 && form.length > bestLen) { best = { layer: l, start: at, end: at + form.length + 1 }; bestLen = form.length }
+      // A layer called by its whole name beats one called by the last word of a longer name ("zoning" over "parcels" for Multi Zoned Parcel).
+      const weight = form.length + (whole.has(form) ? 100 : 0)
+      if (at >= 0 && weight > bestLen) { best = { layer: l, start: at, end: at + form.length + 1 }; bestLen = weight }
     }
   }
   if (best) return best
@@ -201,7 +204,7 @@ export function mentionedLayer (text: string, layers: AskLayer[]): LayerHit | nu
   const has = (w: string): number => { for (const f of [w, w.replace(/s$/, ''), w + 's', w.replace(/ies$/, 'y')]) { const at = t.indexOf(` ${f} `); if (at >= 0 && f.length >= 2) return at } return -1 }
   for (const l of layers) {
     const words = l.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(w => w && !['the', 'of', 'and', 'a', 'in'].includes(w))
-    if (words.length < 2 || words.join('').length <= bestLen) continue
+    if (words.length < 2 || words.join('').length <= bestLen % 100) continue
     const ats = words.map(has)
     if (ats.some(a => a < 0)) continue
     const start = Math.min(...ats)
@@ -231,6 +234,10 @@ function kindField (fields: QueryField[], l: AskLayer, strict = false): QueryFie
     const f = fieldFor(word, fields, 'text')
     if (f && !/\b(?:url|link|id|guid)\b/i.test(`${f.name} ${f.alias || ''}`)) return f
   }
+  // "Primary Zoning" in a Zoning layer: a text field named for the layer itself holds its kinds.
+  const own = l.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(w => w.length >= 4).map(kinStem)
+  const named = own.length ? fields.find(f => isText(f) && !/\b(?:url|link|id|guid|number|num|no|name|date)\b/i.test(`${f.name.replace(/_/g, ' ')} ${f.alias || ''}`) && `${f.alias || ''} ${f.name.replace(/_/g, ' ')}`.toLowerCase().split(/[^a-z0-9]+/).some(w => own.includes(kinStem(w)))) : null
+  if (named) return named
   return strict ? null : fields.find(f => f.name === l.displayField && isText(f)) || null
 }
 
@@ -299,6 +306,8 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   const chart = !!eat(/\b(?:pie chart|bar chart|chart|graph|plot|histogram|pie)\b(?: of| for| showing)?/)
   // "What kind of trees are there", "most common tree": the layer's own sorting of its things, counted.
   const kindAsk = !!eat(/^ ?(?:what|which) (?:kind|type|sort|variety|species)s? of (?=.+ (?:are there|are here|are in (?:the |this )?(?:map|city|town|county|area)|do (?:we|you) have|exist|are around|grow here) $)/) || !!eat(/\b(?:what|which)(?: is| are|'s)? the (?:most common|commonest|most popular|most frequent|most typical|least common|rarest)\b/) || !!eat(/^ ?(?:most common|commonest|most popular|most frequent|least common|rarest)\b/)
+  // "What are the zoning types", "zoning categories": the kinds again, asked by the layer's name.
+  const kindTail = !kindAsk && /^ ?(?:(?:what|which) (?:are|is) (?:the |all the )?(?:different )?)?[a-z0-9 -]{3,40} (?:types|kinds|categories|classes|varieties) $/.test(t) && !!eat(/ (?:types|kinds|categories|classes|varieties) $/)
   const rareAsk = kindAsk && /\b(?:least common|rarest)\b/.test(input.toLowerCase())
   if (kindAsk) eat(/ (?:are there|are here|are in (?:the |this )?(?:map|city|town|county|area)|do (?:we|you) have|exist|are around|grow here) $/)
   let limit: number | undefined
@@ -373,7 +382,7 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   let groupField = groupPhrase ? fieldOf(groupPhrase) : null
   if (groupPhrase && !groupField) { const at = beforeGroup.lastIndexOf(groupPhrase); t = `${t} ${beforeGroup.slice(Math.max(0, beforeGroup.lastIndexOf(' ', at - 2)), at)} ${groupPhrase} `.replace(/\s+/g, ' ') }
   // "Which land use has the highest average value", "which zoning has the most parcels": the field asked about is the group.
-  { const w = t.match(/^ (?:which|what) ([a-z ]{2,30}?) (?:has|have|had|holds|gets|contains) (?:the )?/); if (w && !groupField) { const f = fieldOf(w[1].trim()); if (f && !numericField(f)) { groupField = f; t = ` ${t.slice((w.index || 0) + w[0].length)} ` } } }
+  { const w = t.match(/^ (?:which|what) (?:([a-z¦ ]{1,30}?) )?(?:has|have|had|holds|gets|contains) (?:the )?/); if (w && !groupField) { const said = (w[1] || '').replace(/¦/g, ' ').trim(); const f = (said ? fieldOf(said) : null) || (/\b(?:has|have) the (?:most|fewest|least)(?: [a-z]+)?[ ?.!]*$/i.test(input) && (!said || said.split(' ').every(x => ownWords.has(stem(x)))) && (() => { const rest = t.slice((w.index || 0) + w[0].length).replace(/¦/g, ' ').trim(); const rf = rest ? fieldOf(rest) : null; return !rest || (!!rf && !numericField(rf)) || ownWords.has(stem(rest)) || THING.test(rest) })() ? kindField(fields, L, true) : null); if (f && !numericField(f)) { groupField = f; t = ` ${t.slice((w.index || 0) + w[0].length)} ` } } }
   // "top 5 parcels by assessed value": a number field after "by" is what to rank on, not groups.
   let rankField: QueryField | null = null
   if (groupField && numericField(groupField) && (limit || superlative || rankWords) && !/year|\byr\b/i.test(`${groupField.name} ${groupField.alias || ''}`)) { rankField = groupField; groupField = null }
@@ -601,10 +610,10 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
     kind = groupField ? 'group' : 'stat'
   } else if (common) { const f = groupField || takeField() || (hit ? fields.find(x => x.name === L.displayField) || null : null); if (!f) return null; groupField = f; kind = 'group'; order = common; limit = limit || 5 } else if (countDistinct) { field = takeField(); if (!field) return null; kind = 'distinct' } else if (groupField) kind = 'group'
   else if (counting && !groupField && (field = takeField('number')) && !/year|\byr\b/i.test(`${field.name} ${field.alias || ''}`)) { stat = 'sum'; kind = 'stat' }
-  else if (kindAsk && !counting) {
-    field = takeField('text') || kindField(fields, L)
+  else if ((kindAsk || kindTail) && !counting) {
+    field = takeField('text') || kindField(fields, L, kindTail)
     if (!field) return null
-    return { layer: L.key, kind: 'group', clauses, group: field, order: rareAsk ? 'asc' : 'desc', limit: limit || 5, chart, unknown: left.filter(w => w.length > 1 && !tagOf(w) && !fieldFor(w, fields) && !ownWords.has(stem(w)) && !THING.test(w)) }
+    return { layer: L.key, kind: 'group', clauses, group: field, order: rareAsk ? 'asc' : 'desc', limit: limit || (kindTail ? 25 : 5), chart, unknown: left.filter(w => w.length > 1 && !tagOf(w) && !fieldFor(w, fields) && !ownWords.has(stem(w)) && !THING.test(w)) }
   } else if (distinctAsk) {
     // "What types of parks are there": the field that sorts them (Type), counted; the names themselves only when nothing sorts them.
     const sorter = !left.length && distinctStrong ? kindField(fields, L, true) : null
