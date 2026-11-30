@@ -157,6 +157,18 @@ test('the parcel layer can be named by the builder, or taken from another widget
   assert.equal(first(), was)
 })
 
+test('a question the map cannot answer points to the wired widget', async () => {
+  const { mind, sent } = town()
+  const r = await mind.respond('what ward is 250 Oak St in')
+  {
+    assert.match(r.text, /\*\*Property Report\*\* may have it/)
+    const chip = (r.actions || []).find(a => a.label === 'Property Report')
+    assert.ok(chip, JSON.stringify(r.actions))
+    await mind.respond(chip.q)
+    assert.equal(sent.length, 1)
+  }
+})
+
 test('nothing wired, nothing changes; a place he cannot find is said plainly', async () => {
   const a = town({ placeTargets: [] })
   const r = await a.mind.respond('where is 250 Oak St')

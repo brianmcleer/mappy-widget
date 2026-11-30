@@ -24,6 +24,9 @@ import { layerKey, flat, tokenize } from '../brain/text'
 import { findBridge, onBridgeChange } from './layerList'
 import type { LayerListBridge } from './layerList'
 
+/** Everyday words for an area, which many kinds of layer share. */
+const AREA_NOUN = /^(?:zon(?:e|ing)|district|area|boundar(?:y|ie)|limit|region|map|layer|line|site|service|plan)s?$/
+
 /** The same service layer, whatever the letter case or a trailing slash. */
 function sameUrl (a: string, b: string): boolean { const n = (u: string) => String(u || '').trim().replace(/\/+$/, '').replace(/^http:/i, 'https:').toLowerCase(); return !!a && !!b && n(a) === n(b) }
 import { fieldLabel } from '../brain/fields'
@@ -830,6 +833,10 @@ export class LiveMap {
       // Count the title's words that were matched, once each ("sanitary sewer" is one sewer).
       const hit = new Set(want.map(w => have.includes(w) ? w : (FORMS[w] || []).find(f => have.includes(f))).filter(Boolean)).size
       if (!hit) continue
+      // "Flood zone" is not the Zoning layer and "school district" is not Council Districts: when only the
+      // everyday word for an area matched and the word that says which kind did not, it is another thing.
+      const matched = want.filter(w => have.includes(w) || (FORMS[w] || []).some(f => have.includes(f)))
+      if (matched.length < want.length && matched.every(w => AREA_NOUN.test(w)) && want.some(w => !matched.includes(w) && !AREA_NOUN.test(w) && w.length > 2)) continue
       // "Zoning" is not a flood zone, fire zone or school zone: a title with another domain's word is not the zoning layer.
       if (want.every(w => /^zon/.test(w)) && !have.includes('zoning') && /\b(?:flood|fema|fire|school|evacuation|snow|hazard|overlay|watershed|utility|sewer|water|parking|speed|time|climate|hardiness)\b/.test(flat(e.title))) continue
       const s = hit / want.length + hit / Math.max(have.length, 1) * 0.5 - (e.isGroup ? 0.3 : 0) + near(e) * 0.05
@@ -838,10 +845,6 @@ export class LiveMap {
     return score >= 0.75 ? pick : null
   }
 
-  /**
-   * The feature of a layer at a spot: the parcel under an address point, the city limits or
-   * flood zone around it. The spot is a map point, or [latitude, longitude].
-   */
   /** Every feature of a layer at a spot (areas that overlap each give one), up to `max`. Throws when the layer cannot be asked. */
   async featuresAt (e: LayerEntry, at: any, max = 4): Promise<any[]> {
     const view = this.view
@@ -863,6 +866,10 @@ export class LiveMap {
     return toArr(fs?.features).slice(0, Math.max(1, max))
   }
 
+  /**
+   * The feature of a layer at a spot: the parcel under an address point, the city limits or
+   * flood zone around it. The spot is a map point, or [latitude, longitude].
+   */
   async featureAt (e: LayerEntry, at: any, strict = false): Promise<any | null> {
     const view = this.view
     const t = this.target(e)

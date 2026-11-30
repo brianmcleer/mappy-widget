@@ -2166,7 +2166,10 @@ export class Mind {
     }
     // A named kind of layer the map does not have ("what zoning is this in" on a utilities map): say so rather than guess.
     if (!entries.length && thing && !parcelish && only) {
-      return { text: `This map has no **${thing}** layer, so I cannot answer that here. ${this.ctx.place?.website ? `${this.orgOwn()} website may have it.` : ''}`.trim(), mood: 'think', suggest: ['What layers are on?', 'List layers'] }
+      // A widget the builder wired to take a place (a report tool) may hold what the map does not: one press sends the place there.
+      const hand = this.ctx.sendPlace && pq.place && !/^(?:it|this|that|here|there)$/i.test(pq.place.trim()) ? (this.ctx.placeTargets || []).slice(0, 2) : []
+      const where = hand.length ? `**${hand[0].label}** may have it.` : this.ctx.place?.website ? `${this.orgOwn()} website may have it.` : ''
+      return { text: `This map has no **${thing}** layer, so I cannot answer that here. ${where}`.trim(), mood: 'think', actions: hand.length ? hand.map(t => ({ type: 'ask' as const, label: t.label, q: `${t.label} for ${pq.place}` })) : undefined, suggest: ['What layers are on?', 'List layers'] }
     }
     if (!entries.length || (!thing && !only && !g)) return null
     const spot = g ? { at: (() => { const ll = this.recentPlace(); return ll ? [ll.lat, ll.lon] as [number, number] : this.mapContext()?.center })(), label: spotLabel || 'this feature', location: undefined } : await this.pointFor(pq, spotLabel)
