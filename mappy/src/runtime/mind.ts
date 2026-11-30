@@ -2262,7 +2262,7 @@ export class Mind {
       ? total !== null
         ? `**${total.toLocaleString()} ${total === 1 ? kind.replace(/s$/i, '') : kind}** ${total === 1 ? 'is' : 'are'} within ${ft(pq.feet || 500)} of ${where}${many ? `. Here are the nearest ${rows.length}.` : rows.length > 1 ? ', nearest first.' : '.'}`
         : `**${rows.length}+ ${kind}** within ${ft(pq.feet || 500)} of ${where}, nearest first.`
-      : `The closest **${kind.replace(/s$/i, '')}** to ${where} is **${name(first.graphic)}**, ${first.feet < 1 ? 'right there' : ft(first.feet) + ' away'}${rows.length > 1 ? `; then ${rows.slice(1, 3).map(r => `${name(r.graphic)} (${ft(r.feet)})`).join(', ')}` : ''}.`
+      : `The closest **${kind.replace(/ies$/i, 'y').replace(/s$/i, '')}** to ${where} is **${name(first.graphic)}**, ${first.feet < 1 ? 'right there' : ft(first.feet) + ' away'}${rows.length > 1 ? `; then ${rows.slice(1, 3).map(r => `${name(r.graphic)} (${ft(r.feet)})`).join(', ')}` : ''}.`
     this.lastLayer = e.path
     return {
       text, mood: 'checking', results, sources: [{ title: e.title, detail: `Live layer query by distance from ${where}` }],
@@ -2810,6 +2810,15 @@ export class Mind {
       let e = live.matchTitle(thing)
       // "Electric district" on a map whose layer is "Electric and Gas Utility Areas": the kind of area is said another way there.
       if (!e && /\s(?:district|provider|company|utility|service|area|zone)s?$/i.test(thing)) { const alt = live.matchTitle(thing.replace(/\s(?:district|provider|company|utility|service|area|zone)s?$/i, '')); if (alt && (alt.isGroup || /polygon/i.test(String(live.target(alt)?.geometryType || '')))) e = alt }
+      // "Is it in 81501", "is it in District A" said without the layer: the one area layer that has an area by that name.
+      if (!e && pq.yesNo) {
+        try {
+          const areas = live.entries().filter(x => !x.isGroup && !x.isTable && live.canAsk(x) && /polygon/i.test(String(live.target(x)?.geometryType || ''))).slice(0, 40)
+          await Promise.all(areas.map(async x => { try { await loadValues(live, x) } catch (err) { } }))
+          const hit = namedValue(thing.replace(/^(?:the|an?)\s+/i, ''), areas.map(x => schemaOf(live, x)))
+          if (hit) e = areas.find(x => x.key === hit.layer.key) || null
+        } catch (err) { }
+      }
       // "Which fire station serves it": the stations are points; the layer or group of their areas answers.
       if (e && !e.isGroup && !/polygon/i.test(String(live.target(e)?.geometryType || 'polygon'))) {
         for (const more of ['areas', 'service areas', 'districts', 'boundaries', 'zones', 'response areas']) {
@@ -2907,7 +2916,19 @@ export class Mind {
       : null
     const flood = floodPairs ? floodVerdict(floodPairs, spot.label) : ''
     if (flood) reply.text = flood
-    else if (pq.yesNo) reply.text = this.inAreaVerdict(spot.label, thing, entry.title.trim(), named)
+    else if (pq.yesNo) {
+      reply.text = this.inAreaVerdict(spot.label, thing, entry.title.trim(), named)
+      // "Is it in District A" when the layer is the districts and A is one of them: yes only when that is the one it is in.
+      const asked = flat(thing.replace(/^(?:the|an?)\s+/i, ''))
+      if (asked && asked !== flat(entry.title) && asked !== flat(entry.title).replace(/s$/, '')) {
+        const rowsHere = [g, ...others.filter(o => o.entry === entry).map(o => o.g)]
+        const has = (gr: any): boolean => Object.values(gr.attributes || {}).some(v => (typeof v === 'string' || typeof v === 'number') && flat(String(v)) === asked)
+        try { await loadValues(live, entry) } catch (err) { }
+        const known = Object.values(schemaOf(live, entry).values || {}).some(list => (list as any[]).some(v => flat(String(v)) === asked))
+        if (rowsHere.some(has)) { if (!/^\*\*Yes\.\*\*/.test(reply.text) || !flat(reply.text).includes(asked)) reply.text = `**Yes.** ${spot.label} is in **${named || thing}**.` }
+        else if (known && !/^\*\*No\b/.test(reply.text)) { const vals = schemaOf(live, entry).values || {}; const fname = Object.keys(vals).find(k => (vals[k] || []).some(v => flat(String(v)) === asked)); const proper = fname ? (vals[fname] || []).find(v => flat(String(v)) === asked) : undefined; const here = fname && g.attributes?.[fname] != null ? String(g.attributes[fname]) : (named || entry.title); reply.text = `**No.** ${spot.label} is in **${here}**, not ${String(proper ?? thing)}.`; reply.mood = 'talk' }
+      }
+    }
     else if (parcelish && pq.field) {
       const t: any = live.target(entry)
       const fields: any[] = (t?.fields?.toArray ? t.fields.toArray() : t?.fields) || Object.keys(g.attributes || {}).map(name => ({ name }))
