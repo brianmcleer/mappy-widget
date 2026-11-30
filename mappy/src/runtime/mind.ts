@@ -186,6 +186,8 @@ export class Mind {
   /** The reply that answered it: follow-ups ("who owns it", "which ones are over 5 acres") apply while it is the latest thing said. */
   private lastAskReply: Reply | null = null
   private lastAskAt = 0
+  /** The layer whose areas were last ranked by measuring their shapes. */
+  private lastMeasured: { key: string, at: number } | null = null
   /** This turn was keepsake talk (the passport, our story): it earns nothing itself. */
   private keepsakeTurn = false
   /** Guided tour: the widget docs still to visit, and the one being shown. */
@@ -613,7 +615,7 @@ export class Mind {
     const continued = this.placeConversation && followPlaceQuestion(plain, this.placeConversation)
     if (continued) input = continued
     let read = { text: input, changed: false, swaps: [] as Array<[string, string]> }
-    if (this.ctx.typoFix !== false && !this.lastAddress && !this.addressChoices && !this.awaitingPlace && !parsePlaceQuestion(normalizeCommand(input)) && !outOfScope(normalizeCommand(input), this.org()) && !DISTANCE_Q.test(normalizeCommand(input)) && !OWNED_Q.test(normalizeCommand(input)) && !/^__/.test(input) && !((this.ctx.assistant || this.ctx.serverAssistant) && parseHandoff(input, (this.ctx.assistant || this.ctx.serverAssistant)!.label))) {
+    if (this.ctx.typoFix !== false && !this.lastAddress && !this.addressChoices && !this.awaitingPlace && !parsePlaceQuestion(normalizeCommand(input)) && !parsePlaceQuestion(input) && !outOfScope(normalizeCommand(input), this.org()) && !DISTANCE_Q.test(normalizeCommand(input)) && !OWNED_Q.test(normalizeCommand(input)) && !/^__/.test(input) && !((this.ctx.assistant || this.ctx.serverAssistant) && parseHandoff(input, (this.ctx.assistant || this.ctx.serverAssistant)!.label))) {
       try { read = readRequest(input, lexiconFor(this.appNames(), this.ctx.index)) } catch (e) { }
     }
     // The reading is the request with typos fixed, polite words dropped, numbers in words as
@@ -629,11 +631,19 @@ export class Mind {
     if (handed) { this.lastReply = handed; return handed }
     const sized = await this.sizeOfNamed(input)
     if (sized) return sized
+    // "What about the smallest" after "biggest park" was measured from the shapes.
+    if (this.lastMeasured && Date.now() - this.lastMeasured.at < 10 * 60000) {
+      const again = input.trim().toLowerCase().replace(/[?.!]+$/, '').match(/^(?:(?:what|how) about |and |which is |what is |what's |show me )?(?:the )?(smallest|biggest|largest|tiniest|littlest|hugest)(?: one)?$/)
+      const e = again ? this.ctx.live.entries().find(x => x.key === this.lastMeasured!.key) : null
+      if (again && e) { const m = await this.measuredRank(again[1], e); if (m) return m }
+    }
     const around = await this.nearbyQuestion(input)
     if (around) { this.lastReply = around; return around }
     const followed = await this.followAsk(input)
     if (followed) { this.lastReply = followed; return followed }
     let reply = (await this.serverClaudeCommand(input)) || (await this.claudeFollowUp(input)) || this.assistantCommand(input) || await this.mcpCommand(text) || await this.portalCommand(text)
+    // "What school does it go to" right after a place: the everyday question about that place, before the cross-layer reader tries the words.
+    if (!reply && /^(?:what|which|who|when|is|does)\b/i.test(text) && (THIS_PLACE.test(text) || MID_PLACE.test(text)) && this.recentPlace() && parsePlaceQuestion(text.replace(THIS_PLACE, ' 1 Main St').replace(MID_PLACE, ' 1 Main St'))?.kind === 'at') reply = await this.placeQuestion(text, input)
     if (!reply) reply = await this.spatialQuestion(text)
     if (!reply) reply = await this.placeQuestion(text, input)
     if (reply) this.lastReply = reply
@@ -1109,6 +1119,8 @@ export class Mind {
     const live = this.ctx.live
     const entry = live.entries().find(e => e.key === this.lastAsk!.key)
     if (!entry || !live.ready) return null
+    // The layer's name as the reader meets it in a sentence ("Eating & Drinking Est." without its full stop).
+    const called = entry.title.replace(/[.,;:]+(?=\s|$)/g, '')
     const t = input.trim().toLowerCase().replace(/[’`]/g, "'").replace(/[?.!]+$/, '').replace(/\s+/g, ' ')
     if (/^(?:only )?(?:show|display|see|put|filter)(?: me)?(?: only)? (?:them|those|these|that)(?: only)? (?:on|in) (?:the )?map$|^map (?:them|those|these)$|^filter (?:the map )?to (?:them|those|these)$/.test(t)) return await this.askAgain('map')
     const one = this.lastResults.length === 1 ? this.lastResults[0] : null
@@ -1116,17 +1128,42 @@ export class Mind {
       try { await live.show(one) } catch (e) { }
       return { text: `Here is **${one.label}**.`, mood: 'acknowledge', results: [one] }
     }
-    // "what about R-8", "and commercial", "how about the smallest": the same question with one thing swapped.
-    const swap = t.match(/^(?:and |or |now )?(?:(?:what|how) about|and|or|same for|now)\s+(?:just |only )?(?:the ones? |those |in |for |with )?(.{2,60})$/)
+    // "What is the average", "total", "sort by price", "the cheapest": the same things, summed up or put in order.
+    {
+      const prior = this.lastAsk.ask
+      const fields = schemaOf(live, entry).fields
+      const where = this.lastAsk.scope
+      const numbered = prior.field && numericField(prior.field) ? prior.field : (prior.clauses.map(c => c.field).find(f => numericField(f as any) && (f as any).type !== 'oid') as QueryField | undefined)
+      const st = t.match(/^(?:and |so )?(?:what(?:'s| is| was) |give me |show (?:me )?)?(?:the |their |an? )?(average|avg|mean|typical|total|sum|combined)(?: (?:of (?:them|those|these)|for (?:them|those|these)|one))?$/)
+      if (st && numbered) return await this.answerAsk({ ...prior, kind: 'stat', stat: /total|sum|combined/.test(st[1]) ? 'sum' : 'avg', field: numbered, group: undefined, order: undefined, limit: undefined, unknown: [] }, entry, where)
+      const so = t.match(/^(?:and |now |then )?(?:sort|order|rank|arrange)(?: (?:them|those|these|it))? by (?:the )?(.{2,40}?)(?:,? (ascending|asc|descending|desc|low(?:est)? (?:to high|first)|high(?:est)? (?:to low|first)|smallest first|biggest first|largest first|cheapest first|oldest first|newest first))?$/)
+      if (so) {
+        const f = fieldFor(so[1], fields) || (/price|cost|value/.test(so[1]) ? fields.find(x => numericField(x) && /price|value|cost|amount/i.test(`${x.name} ${x.alias || ''}`)) : null) || (/size|area/.test(so[1]) ? sizeField(fields) : null)
+        if (f) return await this.answerAsk({ ...prior, kind: 'top', field: f, stat: undefined, group: undefined, order: /asc|low(?:est)? (?:to high|first)|smallest|cheapest|oldest/.test(so[2] || '') ? 'asc' : 'desc', limit: Math.max(5, this.ctx.maxResults), superlative: undefined, unknown: [] }, entry, where)
+      }
+    }
+    // "what about R-8", "and commercial", "how about the smallest", "only in 81501": the same question with one thing swapped.
+    const swap = t.match(/^(?:and |or |now )?(?:(?:what|how) about|and|or|same for|now|only|just|but only|but just)\s+(?:just |only )?(?:the ones? |those |in |for |with )?(.{2,60})$/)
     if (swap && !/\b(?:it|that|them|those|these|they)\b/.test(swap[1])) {
       const others = live.entries().filter(e => !e.isGroup && typeof live.target(e)?.queryFeatures === 'function').map(e => schemaOf(live, e))
       if (mentionedLayer(swap[1], others)) return null
       try { await loadValues(live, entry) } catch (e) { }
       const mine = schemaOf(live, entry)
       let next: Ask | null = null
-      try { next = readAsk(`${swap[1]} ${entry.title}`, [mine], { fallback: entry.key }) } catch (e) { next = null }
-      if (!next || next.unknown.length || (!next.clauses.length && next.kind !== 'top')) return null
+      try { next = readAsk(`${swap[1]} ${called}`, [mine], { fallback: entry.key }) } catch (e) { next = null }
+      // A bare number or code reads better after the layer ("restaurants in 81501").
+      if (!next || next.unknown.length || !next.clauses.length) { let alt: Ask | null = null; try { alt = readAsk(`how many ${called} in ${swap[1]}`, [mine], { fallback: entry.key }) } catch (e) { alt = null } if (alt && !alt.unknown.length && alt.clauses.length) next = alt }
       const prior = this.lastAsk.ask
+      // Words that are not a known value ("what about ash" after honeylocust): looked for as text, in place of the earlier text match.
+      if (next && next.unknown.length && !next.clauses.length && next.kind !== 'top' && /^[a-z0-9][a-z0-9 '&.-]{1,40}$/.test(swap[1])) {
+        const rest = prior.clauses.filter(c => !/ containing “/.test(c.said))
+        let found: Awaited<ReturnType<typeof probeText>> = null
+        try { found = await probeText(this.lastAsk.scope?.live || live, entry, next.unknown.join(' '), rest.map(c => c.sql).join(' AND ')) } catch (e) { found = null }
+        if (!found) { try { found = await probeText(live, entry, next.unknown.join(' '), '') } catch (e) { found = null } }
+        if (found) return await this.answerAsk({ ...prior, clauses: [...rest.filter(c => c.field.name !== found!.field.name), found], unknown: [] }, entry, this.lastAsk.scope)
+        return null
+      }
+      if (!next || next.unknown.length || (!next.clauses.length && next.kind !== 'top')) return null
       const kept = prior.clauses.filter(c => (c.field as any).type !== 'oid' && !next!.clauses.some(n => n.field.name === c.field.name))
       const ask: Ask = next.kind === 'top' ? { ...next, clauses: [...kept, ...next.clauses] } : { ...prior, clauses: [...kept, ...next.clauses] }
       return await this.answerAsk(ask, entry, this.lastAsk.scope)
@@ -1140,7 +1177,13 @@ export class Mind {
     const mine = schemaOf(live, entry)
     const words = t.replace(/\b(?:it's|its|it|that one|this one|that|them|those|these|they|their|theirs|ones?)\b/g, ' ').replace(/\b(?:of|about|for|on|in)\s*$/, ' ').replace(/\s+/g, ' ').trim()
     let ask: Ask | null = null
-    try { ask = readAsk(`${words} ${entry.title}`, [mine], { fallback: entry.key }) } catch (e) { return null }
+    try { ask = readAsk(`${words} ${called}`, [mine], { fallback: entry.key }) } catch (e) { return null }
+    // "How many of those are honeylocust": a name too varied for a short list, looked for as text among the same ones.
+    if (ask && ask.unknown.length && ask.unknown.length <= 3 && (ask.kind === 'count' || ask.kind === 'list') && /^(?:how many|which|list|show|count|are (?:any|there)|do any|what)\b/.test(t) && !/\b(?:why|how come|because|reason|mean|explain)\b/.test(t)) {
+      let found: Awaited<ReturnType<typeof probeText>> = null
+      try { found = await probeText(this.lastAsk.scope?.live || live, entry, ask.unknown.join(' '), [...this.lastAsk.ask.clauses, ...ask.clauses].map(c => c.sql).join(' AND ')) } catch (e) { found = null }
+      if (found) { ask.clauses.push(found); ask.unknown = [] }
+    }
     if (!ask || ask.unknown.length) return null
     // What the earlier answer was about: its filter, or the single record it found.
     const prior = this.lastAsk.ask
@@ -1788,6 +1831,17 @@ export class Mind {
     }
     // "Whose property is this", "whose house is that": who owns it.
     q = q.replace(/^whose\s+(?:property|parcel|land|house|lot|building|home)\s+is\s+(this|that|it|here)[?.!]*$/i, 'who owns $1')
+    // "What school does it go to", "does it sit in a flood zone": the pronoun in the middle is the place just shown.
+    if (MID_PLACE.test(q) && parsePlaceQuestion(q.replace(MID_PLACE, ' 1 Main St'))) {
+      const spot = this.recentPlace()
+      if (spot) {
+        q = q.replace(MID_PLACE, ` ${spot.lat.toFixed(6)}, ${spot.lon.toFixed(6)}`)
+        spotLabel = spot.label; fromPopup = !!spot.popup
+        this.placeNames.set(placeKey(spot.lat, spot.lon), spot.label)
+      }
+    }
+    // "Who is the rep": no place said at all, so the one just talked about.
+    { const bare = parsePlaceQuestion(q); if (bare && /^(?:it|this|that|there)$/i.test(bare.place || '') && !THIS_PLACE.test(q)) q = `${q.replace(/[?.!]+$/, '')} for it` }
     const thisPlace = q.match(THIS_PLACE)
     if (thisPlace && parsePlaceQuestion(q.replace(THIS_PLACE, ' 1 Main St'))) {
       const spot = this.recentPlace()
@@ -2643,6 +2697,20 @@ export class Mind {
     else if (several) reply.text = several
     else if (named) reply.text = (answer.also ? placeFact(spot.label, thing || pq.thing || '', entry.title, answer.field || '', named, q).replace(/\.$/, '') + ` (${answer.also}).` : placeFact(spot.label, thing || pq.thing || '', entry.title, answer.field || '', named, q))
     else reply.text = fromGroup ? `${spot.label} is in **${entry.title}** (${fromGroup.title}).` : `${spot.label} is in ${entry.title}.`
+    // "Who is the rep": one field of the area was asked for, so that is the answer, with the area's name after it.
+    if (!parcelish && pq.field && !pq.yesNo && !flood) {
+      const pick = (en: LayerEntry, gr: any): { v: string, area: string } | null => {
+        const fs = schemaOf(live, en).fields
+        const f = fieldFor(pq.field!, fs, 'text') || fieldFor(pq.field!, fs)
+        const v = f ? String(gr.attributes?.[f.name] ?? '').trim() : ''
+        const a = this.answerField(en, gr, thing)
+        const area = [a.value, a.also].filter(x => x && flat(String(x)) !== flat(v))[0] || ''
+        return v ? { v, area: String(area) } : null
+      }
+      const got = [{ entry, g }, ...others].map(o => pick(o.entry, o.g)).filter(Boolean) as Array<{ v: string, area: string }>
+      if (got.length === 1) reply.text = `The ${pq.field} for ${spot.label} is **${got[0].v}**${got[0].area ? ` (${got[0].area})` : ''}.`
+      else if (got.length > 1) reply.text = `${spot.label} has ${got.length}: ${listOf(got.map(x => `**${x.v}**${x.area ? ` (${x.area})` : ''}`))}.`
+    }
     // One layer of a group answered (annexations kept one layer per year): its name is part of the answer.
     if (fromGroup && !several && named && !pq.yesNo && !flood && !reply.text.includes(entry.title) && live.nameOf(entry) !== entry.title) reply.text = reply.text.replace(/\.$/, '') + `, in the ${fromGroup.title} layer **${entry.title}**.`
     reply.text += '\n\nThe details are open on the map.'
@@ -3381,6 +3449,7 @@ export class Mind {
     this.lastLayer = e.path
     this.lastResults = rows.slice(0, 8).map(r => ({ entry: e, graphic: r.graphic, label: r.label, detail: big(r.acres) }))
     this.lastResultsAt = Date.now()
+    this.lastMeasured = { key: e.key, at: Date.now() }
     try { await live.show(this.lastResults[0]) } catch (err) { }
     return {
       text: `The ${word} in **${e.title}** is **${rows[0].label}**: about ${big(rows[0].acres)}.${rows.length > 1 ? ` Next: ${rows.slice(1, 3).map(r => `${r.label} (${big(r.acres)})`).join(', ')}.` : ''} Measured from the shapes on the map.`,
@@ -5588,6 +5657,7 @@ function followUps (pq: ReturnType<typeof parsePlaceQuestion>, q: string, has: (
 }
 
 /** "it", "this", "that address", "this parcel", "there" at the end of a place question. */
+const MID_PLACE = /\s+(?:it|this|that)(?=\s+(?:go to|attend|zoned for|feed (?:in)?to|belong to|sit|fall|lie)\b)/i
 const THIS_PLACE = /\s+(?:it|this|that|there|(?:this|that|the) (?:address|place|property|parcel|lot|spot|location|house|building|point|result|one))(?=\s*(?:in)?\s*[?.!]*$)/i
 
 /** "250 N 5TH ST" -> "250 N 5th St": street words in title case, directions in capitals. */

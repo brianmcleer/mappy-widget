@@ -193,7 +193,7 @@ export function parsePlaceQuestion (input: string): PlaceQuestion | null {
   if (inA && looksLikePlace(inA[1])) return { kind: 'at', thing: inA[2], yesNo: true, ...cleanPlace(inA[1]) }
   const inB = q.match(/^(?:does|do)\s+(.+?)\s+(?:sit|fall|lie)\s+(?:in|inside|within)\s+(?:(?:an|a|the)\s+)?(.+)$/i)
   if (inB && looksLikePlace(inB[1])) return { kind: 'at', thing: inB[2], yesNo: true, ...cleanPlace(inB[1]) }
-  const at = q.match(/^(?:what(?:'s|s| is)(?: there)? at|tell me about|what do you know about|info(?:rmation)? (?:on|about|for)|property report (?:for|on)|report (?:for|on)|look up|lookup)\s+(.+)$/i)
+  const at = q.match(/^(?:what(?:'s|s| is)(?: there)? at|tell me (?:everything |all )?about|what do you know about|(?:show (?:me )?|give me |get )?(?:everything|all you (?:have|know)|all the info(?:rmation)?|details?) (?:about|on|for)|info(?:rmation)? (?:on|about|for)|property report (?:for|on)|report (?:for|on)|look up|lookup)\s+(.+)$/i)
   if (at && looksLikePlace(at[1])) return { kind: 'at', ...cleanPlace(at[1]) }
   if (/^(?:what(?:'s|s| is) (?:here|at this (?:spot|point|place))|what am i looking at|tell me about (?:here|this (?:spot|place)))$/i.test(q)) return { kind: 'at', here: true }
   return null
@@ -205,7 +205,7 @@ export function parsePlaceQuestion (input: string): PlaceQuestion | null {
  * for size and age), so the same server tools answer them.
  */
 function everydayPlaceQuestion (q: string): PlaceQuestion | null {
-  const P = (s: string) => looksLikePlace(s.trim()) || /^my (?:address|house|home|place)$/i.test(s.trim())
+  const P = (s: string) => looksLikePlace(s.trim()) || /^(?:my (?:address|house|home|place)|it|this|that|there|here|this (?:address|place|spot|parcel|property)|that (?:address|place|spot|parcel|property))$/i.test(s.trim())
   const at = (thing: string, place: string, field?: string): PlaceQuestion => ({ kind: 'at', thing, ...(field ? { field } : {}), ...cleanPlace(place) })
   let m: RegExpMatchArray | null
   // Pickup: "when is trash pickup at X", "what day is recycling for X", "trash day for X".
@@ -221,6 +221,8 @@ function everydayPlaceQuestion (q: string): PlaceQuestion | null {
   // Representatives: "who is the council rep for X", "who represents X".
   if ((m = q.match(/^who(?:'s| is)?\s+(?:the\s+)?(?:city\s+)?(?:council\s*(?:member|rep|representative|person)?|rep|representative)\s+(?:for|of|at)\s+(.+)$/i)) && P(m[1])) return at('council district', m[1], 'representative')
   if ((m = q.match(/^who\s+represents\s+(.+)$/i)) && P(m[1])) return at('council district', m[1], 'representative')
+  // "Who is the rep", "who is my council member": about the place just talked about.
+  if (/^who(?:'s| is)\s+(?:the |my |our |its |their )?(?:city\s+)?(?:council\s*(?:member|rep|representative|person)|councilor|councillor|rep|representative)(?: there| here| for (?:it|that|there))?$/i.test(q)) return at('council district', 'it', 'representative')
   // Providers: "what water district serves X", "who provides sewer to X".
   if ((m = q.match(/^(?:what|which|who)(?:'s| is)?\s+(?:the\s+)?(water|sewer|sanitation|electric|electricity|power|gas|irrigation|drainage|fire)\s*(?:district|provider|company|utility|service)?\s+(?:serves|serving|covers|provides|for|at)\s+(.+)$/i)) && P(m[2])) return at(`${m[1].toLowerCase().replace(/electricity|power/, 'electric')} district`, m[2])
   if ((m = q.match(/^who\s+(?:provides|supplies|serves)\s+(water|sewer|electric|electricity|power|gas|irrigation)\s+(?:to|for|at)\s+(.+)$/i)) && P(m[2])) return at(`${m[1].toLowerCase().replace(/electricity|power/, 'electric')} district`, m[2])
