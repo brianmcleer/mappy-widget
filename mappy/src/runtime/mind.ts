@@ -581,6 +581,7 @@ export class Mind {
   private async respondInner (input: string): Promise<Reply> {
     this.syncContext(); this.syncMcp()
     if (input.length > 2000) return { text: 'Please keep each request under 2,000 characters.', mood: 'confused' }
+    if (!/^__/.test(input) && !this.awaitingPlace && !this.layerPick && !this.layerChoices && !this.addressChoices) input = everydaySpeak(input)
     const plain = normalizeCommand(input)
     const selectedResult = plain.match(/^__mcpresult:(\d+):(\d+)$/)
     if (selectedResult) return this.chooseMcpResult(Number(selectedResult[1]), Number(selectedResult[2]))
@@ -659,6 +660,11 @@ export class Mind {
       // Also when all he had was a page from the app's own help ("Parcels (layer)...") for a question about where things are.
       if ((['confused', 'think'].includes(first.mood || '') || first.lookedUp) && !/^__/.test(input)) { const across = await this.spatialQuestion(text, true); if (across) { first = across; this.lastReply = across } }
       reply = this.ctx.serverAssistant ? await this.askServerClaudeWhenStuck(input, first) : await this.offerServer(text, first)
+    }
+    // "What percent of trees are honeylocust": not a condition the percent reader knows, but a count of them says the share too.
+    if (/^Use one condition/.test(reply.text || '')) {
+      const pm = input.trim().match(/^what (?:percent|percentage|share|fraction|proportion|portion) of (?:the |all (?:the )?)?(.+?)[?.!]*$/i)
+      if (pm) { try { const alt = await this.dataQuestion(`how many ${pm[1]}`, 'ask'); if (alt && alt.mood !== 'confused') { reply = alt; this.lastReply = alt } } catch (e) { } }
     }
     // Stuck on a question about one address ("when did 250 Oak St sell", "land use of 250 Oak St"): look the field up on its parcel.
     if (['confused', 'think'].includes(reply.mood || '') && !/^__/.test(input)) { const a = await this.addressAttr(text); if (a) { reply = a; this.lastReply = a } }
@@ -1219,6 +1225,8 @@ export class Mind {
         if ((ask.kind === 'list' || ask.kind === 'attr') && !ask.clauses.length) return null
         if (parseAnalysis(raw)) return null
         const fields = schemas.find(x => x.key === entry.key)!.fields.filter(f => !/oid|geometry|global/i.test(f.type || '') && !/^shape|objectid|globalid/i.test(f.name)).slice(0, 10).map(f => fieldLabel(f))
+        // "How many parks does the city have": whose they are was only a way of speaking, when nothing in the layer answers to it.
+        { const have = raw.trim().match(/^(how many .+?)\s+(?:does|do|did)\s+(.+?)\s+(?:have|own|got)[?.!]*$/i); if (have && !only && ask.unknown.every(w => flat(have[2]).split(' ').includes(w.toLowerCase()))) { const plainer = await this.dataQuestion(have[1], intent); if (plainer && plainer.mood !== 'confused') return plainer } }
         // No layer was named and the words are not in the one that came closest: say so, without dragging that layer in.
         // The layer in use was only a guess (nobody named it): the words may be a value in another layer.
         if (!named && last) {
@@ -2042,7 +2050,7 @@ export class Mind {
     {
       const only = q.match(/^(?:and |so |ok |okay )?(?:what(?:'s|s| is| about)|how about|and) (?:the |its |it's )?(.{3,40}?)(?: there| here)?[?.!]*$/i)
       const spot = only && !parsePlaceQuestion(q) ? this.recentPlace() : null
-      if (only && spot && Date.now() - (this.lastPlace?.at || 0) < 10 * 60000) {
+      if (only && spot && Date.now() - (this.lastPlace?.at || 0) < 10 * 60000 && !/^(?:smallest|biggest|largest|tiniest|average|total|closest|nearest|most|least|oldest|newest|best|worst|top|first|last|number|count)\b/i.test(only[1])) {
         const e = this.ctx.live.matchTitle(only[1])
         const areaish = e && (e.isGroup || /polygon/i.test(String(this.ctx.live.target(e)?.geometryType || '')))
         if (areaish && parsePlaceQuestion(`the ${only[1]} for 1 Main St`)) q = `the ${only[1]} for it`
@@ -2264,7 +2272,7 @@ export class Mind {
       ? total !== null
         ? `**${total.toLocaleString()} ${total === 1 ? kind.replace(/s$/i, '') : kind}** ${total === 1 ? 'is' : 'are'} within ${ft(pq.feet || 500)} of ${where}${many ? `. Here are the nearest ${rows.length}.` : rows.length > 1 ? ', nearest first.' : '.'}`
         : `**${rows.length}+ ${kind}** within ${ft(pq.feet || 500)} of ${where}, nearest first.`
-      : `The closest **${kind.replace(/ies$/i, 'y').replace(/s$/i, '')}** to ${where} is **${name(first.graphic)}**, ${first.feet < 1 ? 'right there' : ft(first.feet) + ' away'}${rows.length > 1 ? `; then ${rows.slice(1, 3).map(r => `${name(r.graphic)} (${ft(r.feet)})`).join(', ')}` : ''}.`
+      : `The closest **${kind.replace(/ies$/i, 'y').replace(/(ss|ch|sh|x)es$/i, '$1').replace(/([^s])s$/i, '$1')}** to ${where} is **${name(first.graphic)}**, ${first.feet < 1 ? 'right there' : ft(first.feet) + ' away'}${rows.length > 1 ? `; then ${rows.slice(1, 3).map(r => `${name(r.graphic)} (${ft(r.feet)})`).join(', ')}` : ''}.`
     this.lastLayer = e.path
     return {
       text, mood: 'checking', results, sources: [{ title: e.title, detail: `Live layer query by distance from ${where}` }],
@@ -3568,12 +3576,13 @@ export class Mind {
   private async sizeOfNamed (input: string): Promise<Reply | null> {
     const live = this.ctx.live
     if (!live.ready || !this.ctx.featureSearch || /^__/.test(input)) return null
-    const m = input.trim().match(/^(?:how (?:big|large) is|what(?:'s|s| is) the (?:size|area|acreage) of|how many acres (?:is|are|in|does)|(?:size|area|acreage) of)\s+(?:the\s+)?(.{3,50}?)(?:\s+(?:cover|have))?[?.!]*$/i)
+    const m = input.trim().match(/^(?:how (?:big|large) is|what(?:'s|s| is) the (?:size|area|acreage) of|how many acres (?:is|are|in|does)|(?:size|area|acreage) of)\s+(?:the\s+)?(.{2,50}?)(?:\s+(?:cover|have))?[?.!]*$/i)
     if (!m) return null
     const name = m[1].trim()
-    if (/^(?:this|that|it|here|the map|my (?:lot|parcel|property|house|home))$/i.test(name) || /^\d+\s+\S/.test(name) || /\b(?:average|typical|lot|parcel|property)\b/i.test(name)) return null
+    const pronoun = /^(?:this|that|it|that one|this one)$/i.test(name)
+    if ((!pronoun && /^(?:here|the map|my (?:lot|parcel|property|house|home))$/i.test(name)) || /^\d+\s+\S/.test(name) || /\b(?:average|typical|lot|parcel|property)\b/i.test(name)) return null
     let layerNamed: LayerEntry | null = null
-    try { layerNamed = this.resolveLayer(name, true, true) } catch (e) { layerNamed = null }
+    try { layerNamed = pronoun ? null : this.resolveLayer(name, true, true) } catch (e) { layerNamed = null }
     if (layerNamed && flat(layerNamed.title).replace(/s$/, '') === flat(name).replace(/s$/, '')) return null
     const isArea = (x: any): boolean => !!x?.graphic && /polygon/i.test(String(x.graphic.geometry?.type || live.target(x.entry)?.geometryType || ''))
     // Its size: a field kept in acres, else its shape measured. Null when the layer gives neither.
@@ -3586,9 +3595,11 @@ export class Mind {
       return a && a > 0 ? { acres: a, measured: true } : null
     }
     let r: any = null
-    try { r = await this.featureNamed(name) } catch (e) { r = null }
+    // "How big is it" right after one area was found (a park zoomed to): that area, not the parcel under it.
+    if (pronoun) { r = this.lastResults.length === 1 && Date.now() - this.lastResultsAt < 10 * 60000 && sizeOf(this.lastResults[0]) && !/parcel|tax lot|propert/i.test(this.lastResults[0].entry.title) ? this.lastResults[0] : null; if (!r) return null }
+    else { try { r = await this.featureNamed(name) } catch (e) { r = null } }
     // The name also turned up on something that cannot be sized (a pipe named for the reservoir, an area with no shape): the area called that is the one meant.
-    if (!sizeOf(r)) {
+    if (!sizeOf(r) && !pronoun) {
       r = null
       for (const off of [false, true]) {
         let found: any[] = []
@@ -5992,6 +6003,23 @@ function followUps (pq: ReturnType<typeof parsePlaceQuestion>, q: string, has: (
 }
 
 /** "it", "this", "that address", "this parcel", "there" at the end of a place question. */
+/**
+ * The way people type when they are in a hurry: "hw many parks r there", "bigest park plz", "i need to know what
+ * school 250 Oak St goes to". Text-speak, a few very common misspellings and polite lead-ins are made plain
+ * before anything reads the sentence. Addresses are left alone.
+ */
+const MISSPELT: { [w: string]: string } = { hw: 'how', r: 'are', u: 'you', ur: 'your', plz: '', pls: '', thx: '', bigest: 'biggest', biggist: 'biggest', smalest: 'smallest', smallist: 'smallest', nearst: 'nearest', closeest: 'closest', closist: 'closest', libary: 'library', librarys: 'libraries', adress: 'address', addres: 'address', restaraunt: 'restaurant', resturant: 'restaurant', restaraunts: 'restaurants', resturants: 'restaurants', tress: 'trees', zipcode: 'zip code', zipcodes: 'zip codes', councilman: 'council member', councilwoman: 'council member', councilperson: 'council member', councilmember: 'council member', neighbourhood: 'neighborhood', wheres: "where's", whos: "who's", hows: "how's" }
+function everydaySpeak (input: string): string {
+  let t = input
+  // Never inside something that looks like an address ("250 R St").
+  t = t.replace(/\b[a-z']+\b/gi, (w, at: number) => { const k = w.toLowerCase(); if (!(k in MISSPELT)) return w; if (k.length <= 2 && (/\d\s*$/.test(t.slice(Math.max(0, at - 8), at)) || /[-\d/#.']/.test(t[at - 1] || ' ') || /[-\d/#.']/.test(t[at + w.length] || ' ') || w !== w.toLowerCase())) return w; return MISSPELT[k] })
+  t = t.replace(/\b([a-z]{3,})'s\b(?=\s*[?.!]*$)/i, (m, w: string) => /^(?:what|who|how|where|when|that|it|there|here|let)$/i.test(w) ? m : `${w}s`)
+  t = t.replace(/^\s*(?:(?:hey|hi|hello|ok|okay|so|um|uh)[, ]+)?(?:i (?:need|want|would like|wanna)(?: to)? (?:know|find out|see)|i(?:'d| would) like to know|i(?:'m| am) (?:wondering|looking for|trying to find(?: out)?)|i wonder|just wondering|(?:do )?you (?:happen to )?know|could you (?:please )?tell me|can you (?:please )?tell me|tell me|any idea)\s+(?=(?:what|which|who|where|when|how|if|whether)\b)/i, '')
+  t = t.replace(/^(?:if|whether)\s+/i, 'is ').replace(/^(?:the\s+)?number of\s+/i, 'how many ')
+  t = t.replace(/^(what|which)\s+(.{3,40}?)\s+am\s+i\s+in\s+at\s+(.+?)([?.!]*)$/i, '$1 $2 is $3 in')
+  t = t.replace(/^(list|show(?: me)?)\s+(.+?)\s+(?:alphabetically|in alphabetical order|in order|a to z|by name)([?.!]*)$/i, '$1 $2')
+  return t.replace(/\s+/g, ' ').trim() || input
+}
 const MID_PLACE = /\s+(?:it|this|that)(?=\s+(?:go to|attend|zoned for|feed (?:in)?to|belong to|sit|fall|lie|in|inside|within|part of|located in|annexed|built)\b)/i
 const THIS_PLACE = /\s+(?:it|this|that|there|(?:this|that|the) (?:address|place|property|parcel|lot|spot|location|house|building|point|result|one))(?=\s*(?:in)?\s*[?.!]*$)/i
 

@@ -400,7 +400,8 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
     const shaped = !!(superlative || stat || counting || rankWords || common)
     if (top < 1 && !ownerRank && shaped && opts.fallback) { layer = layers.find(l => l.key === opts.fallback) || null; if (layer) top = 1 }
     if (!layer || (top < 1 && !ownerRank)) return null
-    pickedByWords = top >= 1 && layer.key !== opts.fallback
+    // (A layer whose own name carries one of the words, "art" for Public Art Collection, was named after all.)
+    { const own = layer.title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(stem); pickedByWords = top >= 1 && layer.key !== opts.fallback && !words.some(w => own.includes(stem(w))) }
   }
   const L = layer as AskLayer
   const fields = L.fields
@@ -415,6 +416,8 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
   }
   // "by owner" groups; "owned by Rivera" does not: when the words after "by" are not a field, they go back.
   let groupField = groupPhrase ? fieldOf(groupPhrase) : null
+  // "Trees by species", "parks by kind": the field that sorts the layer into kinds, whatever it is called.
+  if (groupPhrase && !groupField && /^(?:species|kinds?|types?|categor(?:y|ies)|class(?:es)?|variet(?:y|ies)|sorts?)$/.test(groupPhrase.trim())) groupField = kindField(fields, L, true) || kindField(fields, L)
   if (groupPhrase && !groupField) { const at = beforeGroup.lastIndexOf(groupPhrase); t = `${t} ${beforeGroup.slice(Math.max(0, beforeGroup.lastIndexOf(' ', at - 2)), at)} ${groupPhrase} `.replace(/\s+/g, ' ') }
   // "Which land use has the highest average value", "which zoning has the most parcels": the field asked about is the group.
   { const w = t.match(/^ (?:which|what) (?:([a-z¦ ]{1,30}?) )?(?:has|have|had|holds|gets|contains) (?:the )?/); if (w && !groupField) { const said = (w[1] || '').replace(/¦/g, ' ').trim(); const f = (said ? fieldOf(said) : null) || (/\b(?:has|have) the (?:most|fewest|least)(?: [a-z]+)?[ ?.!]*$/i.test(input) && (!said || said.split(' ').every(x => ownWords.has(stem(x)))) && (() => { const rest = t.slice((w.index || 0) + w[0].length).replace(/¦/g, ' ').trim(); const rf = rest ? fieldOf(rest) : null; return !rest || (!!rf && !numericField(rf)) || ownWords.has(stem(rest)) || THING.test(rest) })() ? kindField(fields, L, true) : null); if (f && !numericField(f)) { groupField = f; t = ` ${t.slice((w.index || 0) + w[0].length)} ` } } }
@@ -648,6 +651,8 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
     else if (groupField || (field = takeField())) { kind = 'group'; limit = limit || 5 } else return null
   } else if (stat) {
     field = takeField('number') || ownNumber()
+    // "Total sales in 2025": a layer with one money field, and money is what gets totalled.
+    if (!field && !left.filter(w => !tagOf(w) && !ownWords.has(stem(w)) && !THING.test(w)).length) { const money = fields.filter(f => numericField(f) && /price|amount|value|cost|\$/i.test(`${f.name} ${f.alias || ''}`) && !/per |rate|sq/i.test(`${f.name} ${f.alias || ''}`)); if (money.length === 1) field = money[0] }
     if (!field) { field = fieldFor('size', fields, 'number'); if (!field || !/size|area|acre|big|large/.test(input.toLowerCase())) return null }
     kind = groupField ? 'group' : 'stat'
   } else if (common) { const f = groupField || takeField() || (hit ? fields.find(x => x.name === L.displayField) || null : null); if (!f) return null; groupField = f; kind = 'group'; order = common; limit = limit || 5 } else if (countDistinct) { field = takeField(); if (!field) return null; kind = 'distinct' } else if (groupField) kind = 'group'
