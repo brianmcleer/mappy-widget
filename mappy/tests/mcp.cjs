@@ -835,7 +835,7 @@ test('Mind: where are the parks, list the parks, labels, map blank, data info, c
   assert.match(where.text, /^Here are \*\*Parks\*\*, turned on/)
   assert.equal(parks.visible, true)
   const list = await mind.respond('what parks are there')
-  assert.match(list.text, /^\*\*Parks\*\* \(first 2\):\n- Lincoln Park\n- Canyon View Park/)
+  assert.match(list.text, /^\*\*Parks\*\* \(2\):\n- Lincoln Park\n- Canyon View Park/)
   assert.match((await mind.respond('label the parks')).text, /^Labels on for \*\*Parks\*\*/)
   assert.equal(parks.labelsVisible, true)
   assert.match((await mind.respond('when was the parks data updated')).text, /\*\*Parks\*\*: last edited on \*\*October 1, 2026\*\*; source: City of Grand Junction Parks/)
