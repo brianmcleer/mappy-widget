@@ -488,7 +488,9 @@ export function readAsk (input: string, layers: AskLayer[], opts: { fallback?: s
         if (!cands.length && n >= 2 && key.length >= 6) {
           const tails: Array<{ f: QueryField, v: { label: string, stored: any } }> = []
           for (const f of textFields) for (const v of knownValues(L, f)) { const vk = nk(v.label); if (vk.length > key.length - 1 && (vk.endsWith(key) || vk.endsWith(key.replace(/s$/, '')) || vk.endsWith(key.replace(/ies$/, 'y')))) tails.push({ f, v }) }
-          if (tails.length === 1) cands.push(tails[0])
+          // A kind ("US POST OFFICE") before one thing's own name ("Main Post Office").
+          const kinds = tails.length > 1 ? tails.filter(x => x.f.name !== L.displayField) : tails
+          if (kinds.length === 1) cands.push(kinds[0])
         }
         if (!cands.length) continue
         // The same word in two fields: the field named next to it wins ("zoned commercial", "commercial use").

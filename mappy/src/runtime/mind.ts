@@ -4819,6 +4819,18 @@ export class Mind {
 
   /** "What zoning types are there", "what values can status have": a field's code list, from the live layers. */
   async values (target: string, raw: string): Promise<Reply> {
+    // "Show trees, parks and zip codes", "what are the zip codes": words that end in "codes" or "types" but are
+    // the names of layers. Those are layers to show or list, not a code list to look up.
+    {
+      const tail = (raw.match(/\b(types|kinds|values|codes|categories|classes|options|choices)\b[?.!]*$/i) || ['', ''])[1]
+      const whole = `${target} ${tail}`.trim()
+      if (tail && this.ctx.live.ready) {
+        if (/^(?:show|display|list)\b/i.test(raw) && /,|\band\b|&/i.test(whole)) { try { const shown = await this.showLayer(whole); if (shown) return shown } catch (e) { } }
+        let named: LayerEntry | null = null
+        try { named = this.resolveLayer(whole, true, true) } catch (e) { named = null }
+        if (named && !named.isGroup && flat(named.title).replace(/s$/, '') === flat(whole).replace(/s$/, '')) { try { const listed = await this.listFeatures(whole); if (listed) return listed } catch (e) { } }
+      }
+    }
     const live = this.ctx.live
     const want = flat(target).split(' ').filter(w => w.length > 1).map(w => w.replace(/s$/, ''))
     const matches = (s: string) => { const ws = flat(s).split(' ').map(w => w.replace(/s$/, '')); return want.every(w => ws.includes(w)) || ws.some(w => want.includes(w)) }

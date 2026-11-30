@@ -1,0 +1,215 @@
+// node tests/real-map.cjs [path to the host's typescript package]
+// What a real city map taught him, kept as tests on a made-up town shaped the same way: one map
+// service with groups inside groups, layers named for a year, layers that are off, a layer titled
+// for its service, and a service that refuses totals. No real place is in here.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const Module = require('node:module')
+const ts = require(process.argv[2] || 'typescript')
+require.extensions['.ts'] = (mod, file) => mod._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true, resolveJsonModule: true } }).outputText, file)
+
+const demo = path.join(__dirname, '..', '..', 'demo', 'src')
+global.cancelAnimationFrame = () => {}
+const fake = require(path.join(demo, 'fakemap.ts'))
+const places = []
+const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
+const locator = { addressToLocations: async (url, params) => { const text = norm(Object.values(params?.address || {})[0]); return places.filter(p => norm(p.label) === text).map(p => ({ address: p.label, score: 100, location: new fake.Point({ x: p.lon, y: p.lat }), attributes: { Match_addr: p.label } })) } }
+const MODULES = { 'esri/Graphic': fake.Graphic, 'esri/geometry/Point': fake.Point, 'esri/geometry/Polygon': fake.Polygon, 'esri/geometry/Polyline': fake.Polyline, 'esri/rest/locator': locator, 'esri/request': async () => ({ data: { capabilities: 'Geocode', singleLineAddressField: { name: 'SingleLine' } } }), 'esri/geometry/operators/projectOperator': { isLoaded: () => true, load: async () => {}, execute: g => g }, 'esri/geometry/projection': { isLoaded: () => true, load: async () => {}, project: g => g }, 'esri/Viewpoint': { fromJSON: j => ({ scale: j?.scale, rotation: 0, targetGeometry: fake.asGeometry(j?.targetGeometry) }) } }
+const originalLoad = Module._load
+Module._load = function (name, ...args) { if (name === 'jimu-core') return { loadArcGISJSAPIModules: async names => names.map(n => { if (!(n in MODULES)) throw new Error('no stand-in for ' + n); return MODULES[n] }), getAppStore: () => ({ getState: () => ({}) }) }; return originalLoad.call(this, name, ...args) }
+fake.places = places
+
+const A = require('../src/brain/ask.ts')
+const T = require('../src/brain/text.ts')
+
+// ---- the town of Riverbend
+const X0 = -108.60; const Y0 = 39.00; const D = 0.01
+const sq = (cx, cy, w = D, h = D) => new fake.Polygon({ rings: [[[cx, cy], [cx + w, cy], [cx + w, cy + h], [cx, cy + h], [cx, cy]]] })
+const pt = (x, y) => new fake.Point({ x, y })
+const F = (name, alias, type = 'string', domain) => ({ name, alias, type, domain })
+const OID = F('OBJECTID', 'OBJECTID', 'oid')
+function build () {
+  const L = (id, title, kind, fields, display, rows, on = false) => new fake.FakeLayer(id, title, kind, [OID, ...fields], display, rows, on)
+  const group = (title, layers, visible = true) => ({ type: 'group', id: 'g-' + title, title, visible, opacity: 1, listMode: 'show', layers })
+  const facilities = L('fac', 'Community Facilities', 'point', [F('NAME', 'Name'), F('TYPE', 'Type')], 'NAME', [
+    ['Station 1', 'FIRE'], ['Station 2', 'FIRE'], ['Central Library', 'LIBRARY'], ['Police HQ', 'POLICE'], ['Main Post Office', 'US POST OFFICE'], ['Riverbend High', 'SCHOOL']
+  ].map(([n, t], i) => ({ attributes: { NAME: n, TYPE: t }, geometry: pt(X0 + 0.002 + i * 0.003, Y0 + 0.004) })))
+  const lodging = L('lodge', 'Lodging', 'point', [F('CONAME', 'Company'), F('ZIP', 'Zip')], 'CONAME', [['River Inn', '81001'], ['Bend Motel', '81002'], ['Canyon Suites', '81001']].map(([n, z], i) => ({ attributes: { CONAME: n, ZIP: z }, geometry: pt(X0 + 0.003 + i * 0.004, Y0 + 0.012) })))
+  const eating = L('eat', 'Eating & Drinking Est.', 'point', [F('CONAME', 'Company'), F('ZIP', 'Zip')], 'CONAME', [['Bend Diner', '81001'], ['Taco Stop', '81002']].map(([n, z], i) => ({ attributes: { CONAME: n, ZIP: z }, geometry: pt(X0 + 0.004 + i * 0.004, Y0 + 0.006) })))
+  const grocery = L('groc', 'Grocery Stores', 'point', [F('CONAME', 'Company'), F('ZIP', 'Zip')], 'CONAME', [['Market One', '81001'], ['Market Two', '81001'], ['Market Three', '81002']].map(([n, z], i) => ({ attributes: { CONAME: n, ZIP: z }, geometry: pt(X0 + 0.001 + i * 0.006, Y0 + 0.003) })))
+  const sale = (id, title, rows) => L(id, title, 'polygon', [F('SPRICE', 'Sale Price', 'double'), F('PROPTYPE', 'Type'), F('Acres', 'Acres', 'double')], 'PROPTYPE', rows.map(([p, t, a], i) => ({ attributes: { SPRICE: p, PROPTYPE: t, Acres: a }, geometry: sq(X0 + i * 0.002, Y0 + 0.015, 0.001, 0.001) })))
+  const s24 = sale('s24', '2024 Sales', [[300000, 'Residential', 0.2], [900000, 'Commercial', 2], [150000, 'Residential', 0.1]])
+  const s25 = sale('s25', '2025 Sales', [[400000, 'Residential', 0.3], [2500000, 'Commercial', 12], [650000, 'Residential', 0.5], [80000, 'Agricultural', 40]])
+  // "Fire Station" is a type the parks layer allows but has none of; the facilities layer has the real ones.
+  const parkTypes = { type: 'coded-value', codedValues: ['Park', 'School', 'Undeveloped', 'Fire Station'].map(c => ({ code: c, name: c })) }
+  const parks = L('parks', 'Parks', 'polygon', [F('Name', 'Name'), F('Type', 'Type', 'string', parkTypes)], 'Name', [['LINCOLN PARK', 'Park', 0.004], ['EAST SCHOOL FIELD', 'School', 0.002], ['MESA OPEN SPACE', 'Undeveloped', 0.008]].map(([n, t, w], i) => ({ attributes: { Name: n, Type: t }, geometry: sq(X0 + 0.001 + i * 0.006, Y0 + 0.001, w, 0.002) })))
+  const trees = L('trees', 'Trees', 'point', [F('CommonName', 'Common Name'), F('Owner', 'Owner')], 'CommonName', Array.from({ length: 12 }, (_, i) => ({ attributes: { CommonName: i % 3 === 0 ? 'Honeylocust' : i % 3 === 1 ? 'Ash, Green' : 'Elm, Siberian', Owner: i < 9 ? 'City' : 'Private Tree' }, geometry: pt(X0 + 0.0015 + i * 0.0015, Y0 + 0.002) })))
+  const districts = L('dist', 'Town Council Districts', 'polygon', [F('REP_NAME', 'Representative Name'), F('DISTRICT', 'District')], 'REP_NAME', [['Ana Ruiz', 'DISTRICT A'], ['Bo Chen', 'DISTRICT B']].map(([r, d], i) => ({ attributes: { REP_NAME: r, DISTRICT: d }, geometry: sq(X0 + i * D, Y0, D, 2 * D) })))
+  // Its display field is one the layer does not have, as some services do.
+  const zips = L('zips', 'Zip Codes', 'polygon', [F('ZIPCODE', 'Zip Code')], 'NAME', [['81001'], ['81002']].map(([z], i) => ({ attributes: { ZIPCODE: z }, geometry: sq(X0 + i * D, Y0, D, 2 * D) })))
+  const school = (id, title, names) => L(id, title, 'polygon', [F('NAME', 'Name')], 'NAME', names.map((n, i) => ({ attributes: { NAME: n }, geometry: sq(X0 + i * D, Y0, D, 2 * D) })))
+  const layers = [group('Town Map', [
+    group('School Attendance Areas', [school('hs', 'High', ['Riverbend High', 'Mesa High']), school('ms', 'Middle', ['West Middle', 'East Middle']), school('es', 'Elementary', ['Oak Elementary', 'Pine Elementary'])], false),
+    zips,
+    group('Council Districts', [districts], false),
+    trees, parks,
+    group('Property Sales', [s25, s24], false),
+    group('Businesses', [grocery, eating, lodging], false),
+    facilities
+  ])]
+  places.length = 0
+  places.push({ label: '100 Main St', lon: X0 + 0.003, lat: Y0 + 0.003 }, { label: '900 East Rd', lon: X0 + 0.015, lat: Y0 + 0.012 })
+  return layers
+}
+function town (extra = {}) {
+  const { LiveMap } = require('../src/runtime/live.ts')
+  const { Mind } = require('../src/runtime/mind.ts')
+  const { MappyIndex } = require('../src/brain/engine.ts')
+  const view = new fake.FakeView(build(), { lon: X0 + 0.01, lat: Y0 + 0.01, scale: 20000 })
+  const live = new LiveMap(); live.bind({ view })
+  const mind = new Mind({ index: new MappyIndex(live.docs()), model: {}, live, hints: new Map(), name: 'Mappy', appTitle: 'the Riverbend map', featureSearch: true, maxResults: 8, showInLayerList: false, layerListIds: [], layerListLabel: '', geocoders: [{ url: 'https://demo.invalid/GeocodeServer', name: 'Riverbend addresses', singleLineFieldName: 'SingleLine' }], typoFix: true, store: { get: () => null, set: () => {} }, ...extra })
+  const say = async q => { const r = await mind.respond(q); return { ...r, text: String(r.text).split('\n\nNew stamp')[0] } }
+  const on = title => { const e = live.entries().find(x => x.title === title); return !!e && live.isVisible(e) }
+  return { mind, live, say, on }
+}
+const schemas = () => { const { live } = town(); const { schemaOf } = require('../src/runtime/ask.ts'); return live.entries().filter(e => !e.isGroup).map(e => schemaOf(live, e)) }
+
+const tests = []
+const test = (name, fn) => tests.push([name, fn])
+
+test('a layer is known by the end of its name, by its words apart, and by an everyday word for what it holds', () => {
+  const S = schemas()
+  const named = q => { const h = A.mentionedLayer(q, S); return h ? h.layer.title : null }
+  assert.equal(named('how many council districts are there'), 'Town Council Districts')
+  assert.equal(named('sale price in 2024'), '2024 Sales')
+  assert.equal(named('how many sales in 2025'), '2025 Sales')
+  assert.equal(named('list the hotels'), 'Lodging')
+  assert.equal(named('restaurants'), 'Eating & Drinking Est.')
+  assert.equal(named('what can you do'), null)
+  assert.deepEqual(A.placeKin('hotels').includes('lodging'), true)
+  assert.deepEqual(A.placeKin('parcels'), [])
+})
+
+test('questions about year-named layers land on the right year, field and filter', () => {
+  const S = schemas()
+  const read = q => { const r = A.readAsk(q, S); return r && { layer: S.find(l => l.key === r.layer).title, kind: r.kind, field: r.field && r.field.name, stat: r.stat, sql: r.clauses.map(c => c.sql), unknown: r.unknown } }
+  assert.deepEqual(read('average sale price 2024'), { layer: '2024 Sales', kind: 'stat', field: 'SPRICE', stat: 'avg', sql: [], unknown: [] })
+  assert.deepEqual(read('what is the most expensive sale in 2025'), { layer: '2025 Sales', kind: 'top', field: 'SPRICE', stat: undefined, sql: [], unknown: [] })
+  assert.deepEqual(read('which sale had the most acres in 2024'), { layer: '2024 Sales', kind: 'top', field: 'Acres', stat: undefined, sql: [], unknown: [] })
+  assert.deepEqual(read('2025 sales over 2 million').sql, ['SPRICE > 2000000'])
+  assert.deepEqual(read('how many 2025 sales over 500000').sql, ['SPRICE > 500000'])
+  assert.equal(read('how many commercial sales in 2025').kind, 'count', 'a count, not a total of the Sale Price')
+  assert.deepEqual(read('how many grocery stores in 81001').sql, ["ZIP LIKE '81001%'"], 'a postal code is the layer\'s own ZIP field')
+  assert.deepEqual(read('how many trees in 81001').unknown, ['81001'], 'a number nothing used is never dropped')
+  assert.equal(read('what kind of trees are there').field || read('what kind of trees are there').kind, 'group')
+  assert.deepEqual(read('how many lodging places are there'), { layer: 'Lodging', kind: 'count', field: undefined, stat: undefined, sql: [], unknown: [] })
+})
+
+test('several layers by name, and a group never swallows the names of its layers', async () => {
+  const { say, on } = town()
+  let r = await say('turn on zip codes and parks')
+  assert.ok(on('Zip Codes') && on('Parks'), r.text)
+  assert.ok(!/Town Map/.test(r.text), r.text)
+  r = await say('show trees, parks and zip codes')
+  assert.ok(on('Trees'), r.text)
+  r = await say('zoom to lincoln park')
+  assert.match(r.text, /Here is \*\*LINCOLN PARK\*\*, in Parks/)
+})
+
+test('layers that are off are searched too, and the one that had it is turned on', async () => {
+  const { say, on } = town()
+  assert.equal(on('Community Facilities'), false)
+  const r = await say('where is the central library')
+  assert.match(r.text, /Found in \*\*Community Facilities\*\*, which was off, so I turned it on/)
+  assert.equal(on('Community Facilities'), true)
+  const w = await say('lodging')
+  assert.match(w.text, /\*\*Lodging\*\* is a layer in this map with 3 records\. It is off right now/)
+})
+
+test('a value in a layer nobody named: the next layer gets a turn when the first has none', async () => {
+  const { say } = town()
+  const r = await say('list the fire stations')
+  assert.match(r.text, /\*\*2\*\* community facilities match \(Type FIRE\)/)
+  const p = await say('how many post offices')
+  assert.match(p.text, /\*\*1\*\* community facilit\w+ match\w* \(Type US POST OFFICE\)/)
+  const s = await say('which parks are school parks')
+  assert.match(s.text, /\*\*1\*\* park matches \(Type School\)/)
+})
+
+test('an address is answered from every layer of a group and every overlapping area', async () => {
+  const { say } = town()
+  const r = await say('what school does 100 Main St go to')
+  assert.match(r.text, /100 Main St, by school attendance areas:/)
+  assert.match(r.text, /- Elementary: \*\*Oak Elementary\*\*/); assert.match(r.text, /- High: \*\*Riverbend High\*\*/)
+  const d = await say('which council district is 900 East Rd in')
+  assert.match(d.text, /900 East Rd is in \*\*DISTRICT B\*\* \(Bo Chen\)\./)
+  const f = await say('what flood zone is 100 Main St in')
+  assert.match(f.text, /This map has no \*\*flood zone\*\* layer/)
+})
+
+test('what is at a place, and what is near it', async () => {
+  const { say } = town()
+  const at = await say('what is at 100 Main St')
+  assert.match(at.text, /^What this map knows about \*\*100 Main St\*\*:/)
+  assert.match(at.text, /- Zip Codes: \*\*81001\*\*/); assert.match(at.text, /- Town Council Districts: \*\*DISTRICT A\*\* \(Ana Ruiz\)/)
+  const near = await say('what is near 100 Main St')
+  assert.match(near.text, /^Within 500 ft of \*\*100 Main St\*\*:/)
+  assert.match(near.text, /- Trees: \d+/)
+  assert.ok(!/- Zip Codes: 1\b/.test(near.text), 'the area the spot is in is not "near" it')
+})
+
+test('areas by a value after the layer name, by a bare value, and never every area when the value is unknown', async () => {
+  const { say } = town()
+  const a = await say('how many trees in council district A')
+  assert.match(a.text, /\*\*\d+\*\* trees in DISTRICT A/)
+  const all = await say('how many trees are there')
+  assert.notEqual(a.text.match(/\*\*(\d+)\*\*/)[1], all.text.match(/\*\*(\d+)\*\*/)[1], 'a district is not the whole town')
+  const q = await say('trees in council district Q')
+  assert.match(q.text, /I could not find “q” in \*\*Town Council Districts\*\*\. It has: DISTRICT A, DISTRICT B/)
+  const z = await say('parks in 81002')
+  assert.match(z.text, /parks? (?:is|are) in 81002/)
+  const zoom = await say('zoom to district B')
+  assert.match(zoom.text, /Here is \*\*DISTRICT B \(Bo Chen\)\*\*, in Town Council Districts/)
+  const zz = await say('zoom to 81001')
+  assert.match(zz.text, /Here is \*\*81001\*\*, in Zip Codes/)
+})
+
+test('the biggest area is measured when the layer has no size field, and counts near a place are exact', async () => {
+  const { say } = town()
+  const big = await say('what is the biggest park')
+  assert.match(big.text, /^The biggest in \*\*Parks\*\* is \*\*MESA OPEN SPACE\*\*: about [\d,.]+ acres\. Next: LINCOLN PARK/)
+  assert.match(big.text, /Measured from the shapes on the map/)
+  const near = await say('trees within 1 mile of 100 Main St')
+  assert.match(near.text, /^\*\*12 Trees\*\* are within 1\.0 mi of 100 Main St\. Here are the nearest \d+\./)
+})
+
+test('what kind are there, lists by the end of a name, everyday words, and a layer described', async () => {
+  const { say, on } = town()
+  const k = await say('what kind of trees are there')
+  assert.match(k.text, /\*\*Honeylocust\*\*.* the most trees: 4/)
+  const l = await say('list the council districts')
+  assert.match(l.text, /^\*\*Town Council Districts\*\* \(2\):\n- Ana Ruiz\n- Bo Chen/)
+  const z = await say('what are the zip codes')
+  assert.match(z.text, /^\*\*Zip Codes\*\* \(2\):\n- 81001\n- 81002/)
+  const e = await say('where can i eat')
+  assert.ok(on('Eating & Drinking Est.'), e.text)
+  const d = await say('what is the trees layer')
+  assert.match(d.text, /^\*\*Trees\*\* is a layer of points with 12 records/)
+  const far = await say('how far is lincoln park from 100 Main St')
+  assert.match(far.text, /LINCOLN PARK is \*\*[\d,.]+ (?:ft|mi)\*\* from 100 Main St/)
+})
+
+test('notes for a widget\'s maintainer are not help for the person using it', () => {
+  assert.equal(T.developerNote('Measurement (moved to components in 2.3.0)', 'x'), true)
+  assert.equal(T.developerNote('Notes', 'The DistanceMeasurement2D and AreaMeasurement2D widget classes were deprecated in Maps SDK 5.0. Since 2.3.0 the measure rows use components.'), true)
+  assert.equal(T.developerNote('Measuring', 'After you pick Measure Distance or Measure Area, the first point is already placed where you right-clicked. Click to add points.'), false)
+  assert.equal(T.developerNote('Print', 'Pick a Layout, then type a Map title. The file is a PDF unless you change it: open Advanced options and pick a Format under Output.'), false)
+})
+
+;(async () => {
+  let bad = 0
+  for (const [name, fn] of tests) { try { await fn(); console.log('ok  ', name) } catch (e) { bad++; console.log('FAIL', name, '\n', String(e.message).slice(0, 900)) } }
+  console.log(bad ? `${bad} failed` : `${tests.length} passed`)
+  process.exit(bad ? 1 : 0)
+})()

@@ -64,6 +64,7 @@ jobs:
           node tests/spatial.cjs
           node tests/send-place.cjs
           node tests/sturdy.cjs
+          node tests/real-map.cjs
           cd ..
           node language/build.mjs --check
 
