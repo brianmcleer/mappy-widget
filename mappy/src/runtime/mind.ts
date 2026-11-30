@@ -24,7 +24,7 @@ import type { McpPort, McpTool, MapContext, PlaceQuestion } from '../brain/mcpTo
 import { parseRoute, esriHelperTool, esriCatalog, toolData, toolError, readCandidates, geocodeArgs, readReverse, routeArgs, readRoute, parseContentSearch, searchArgs, readItems, queryable, describeLayerArgs, describeItemArgs, pickLayer, readLayerSchema, readMapImage, readJob, askedThing, layerRef, type EsriCatalog, type PortalItem } from '../brain/esriMcp'
 import { RemoteLayer, type RemoteSchema } from './esriMcp'
 import { splitSpatial, distanceSwap, relationSaid, NEAR_FEET, type SpatialRead } from '../brain/spatial'
-import { scopeAsIds, rebase, anchorFromLayer, areaAt, pointAnchor, buildScope, countPerArea, anchorRings, anchorPoint, noticeList, MAX_ANCHORS, MAX_IDS, type Anchor, type Scope } from './spatial'
+import { scopeAsIds, rebase, anchorFromLayer, areaAt, pointAnchor, buildScope, countPerArea, anchorRings, anchorPoint, noticeList, MAX_ANCHORS, MAX_IDS, type Anchor, type Scope, labelField } from './spatial'
 import { handoffUrl, parseHandoff, assistantJob, contextLine, usageQuestion, usageNote } from '../brain/handoff'
 
 /** A card number or a US Social Security number typed into a question. */
@@ -1864,6 +1864,18 @@ export class Mind {
         }
       } catch (e) { }
     }
+    // A place called by its name ("Lincoln Park", "City Hall") is something on the map before it is an address.
+    const addressLike = /^\d{1,6}[a-z]?\s+\S/i.test(w)
+    const fromMap = async (): Promise<{ label: string, at: [number, number] } | null> => {
+      const hit = this.ctx.featureSearch && this.ctx.live.ready ? await this.featureNamed(w) : null
+      const g: any = hit?.graphic?.geometry
+      if (!g) return null
+      let ll: [number, number] | null = null
+      try { ll = this.toLatLon(g.type === 'point' ? g : (g.extent?.center || g.centroid || g)) } catch (e) { ll = null }
+      if (!ll && Array.isArray(g.rings || g.paths)) { const v = (g.rings || g.paths)[0]?.[0]; if (Array.isArray(v)) { try { ll = this.toLatLon({ x: v[0], y: v[1], spatialReference: g.spatialReference }) } catch (e) { ll = null } } }
+      return ll ? { label: String(hit!.label), at: ll } : null
+    }
+    if (!addressLike) { const m = await fromMap(); if (m) return m }
     if (this.ctx.geocoders?.length && this.ctx.live.view) {
       try {
         const best = (await geocodeAddress(w, this.ctx.geocoders, this.ctx.live.view)).results[0]
@@ -1871,6 +1883,53 @@ export class Mind {
         if (ll) return { label: niceAddress(String(best.label || w).split(',')[0]), at: ll }
       } catch (e) { }
     }
+    return null
+  }
+
+  /**
+   * One feature called by its name, looked for in the layers that are on and then in the ones that
+   * are off. Only a clear single answer counts: one match, or one whose name is exactly the words.
+   */
+  private async featureNamed (words: string): Promise<any | null> {
+    const live = this.ctx.live
+    const w = words.trim().replace(/^the\s+/i, '')
+    if (w.length < 2 || w.length > 60) return null
+    // Its label, or any of its values, is exactly the words ("81501" in a postal code layer, "DISTRICT A" in a district layer).
+    const key = flat(w)
+    const same = (r: any): boolean => flat(String(r.label || '')) === key || Object.keys(r.graphic?.attributes || {}).some(k => { const v = r.graphic.attributes[k]; return (typeof v === 'string' || typeof v === 'number') && flat(String(v)) === key })
+    const isArea = (r: any): number => /polygon/i.test(String(live.target(r.entry)?.geometryType || r.graphic?.geometry?.type || '')) ? 1 : 0
+    for (const off of [false, true]) {
+      let found: any[] = []
+      try { found = await live.search(w, { hints: this.ctx.hints, max: 40, off }) } catch (e) { found = [] }
+      if (!found.length) continue
+      // An area named so (a district, a postal code) before a point that merely carries the same value (a business's ZIP).
+      const exact = found.filter(same).sort((a, b) => isArea(b) - isArea(a))
+      if (exact.length >= 1 && (exact.length === 1 || isArea(exact[0]) > isArea(exact[1]) || flat(String(exact[0].label || '')) === key)) {
+        const r = exact[0]
+        if (flat(String(r.label || '')) === key || !r.label) return r
+        // Found by one of its values, not its label: both are said ("DISTRICT A (Cody Kennedy)").
+        const k = Object.keys(r.graphic?.attributes || {}).find(x => flat(String(r.graphic.attributes[x])) === key)
+        return { ...r, label: k ? `${r.graphic.attributes[k]} (${r.label})` : r.label }
+      }
+      if (found.length === 1) return found[0]
+    }
+    // An area named by a value the search does not look in (a postal code, a number): the one area layer that has exactly that value.
+    try {
+      const areas = live.entries().filter(e => !e.isGroup && !e.isTable && live.canAsk(e) && /polygon/i.test(String(live.target(e)?.geometryType || ''))).slice(0, 40)
+      await Promise.all(areas.map(async e => { try { await loadValues(live, e) } catch (err) { } }))
+      const hit = namedValue(w, areas.map(e => schemaOf(live, e)))
+      const e = hit ? areas.find(x => x.key === hit.layer.key) : null
+      if (hit && e && /^[a-z_][a-z0-9_.]*$/i.test(hit.field.name)) {
+        const t: any = live.target(e)
+        const q: any = t.createQuery ? t.createQuery() : { where: t.definitionExpression || '1=1' }
+        q.where = `(${q.where || '1=1'}) AND ${hit.field.name} = '${String(hit.value).replace(/'/g, "''")}'`
+        q.outFields = ['*']; q.returnGeometry = true
+        if (live.view?.spatialReference) q.outSpatialReference = live.view.spatialReference
+        const res: any = await t.queryFeatures(q)
+        const g = Array.from(res?.features || [])[0]
+        if (g) return { entry: e, graphic: g, label: String(hit.value), detail: '' }
+      }
+    } catch (e) { }
     return null
   }
 
@@ -2186,11 +2245,24 @@ export class Mind {
       const c = this.mapContext()?.center
       return c ? { at: c, label: 'the middle of the map' } : null
     }
-    if (!pq.place || !this.ctx.geocoders?.length || !this.ctx.live.view) return null
+    if (!pq.place || !this.ctx.live.view) return null
+    // A place called by its name ("Lincoln Park") is something on the map; a street address goes to the locator.
+    const byName = async (): Promise<{ at: any, label: string } | null> => {
+      const hit = this.ctx.featureSearch && this.ctx.live.ready ? await this.featureNamed(pq.place!) : null
+      const g: any = hit?.graphic?.geometry
+      if (!g) return null
+      let ll: [number, number] | null = null
+      try { ll = this.toLatLon(g.type === 'point' ? g : (g.extent?.center || g.centroid || g)) } catch (e) { ll = null }
+      if (!ll && Array.isArray(g.rings || g.paths)) { const v = (g.rings || g.paths)[0]?.[0]; if (Array.isArray(v)) { try { ll = this.toLatLon({ x: v[0], y: v[1], spatialReference: g.spatialReference }) } catch (e) { ll = null } } }
+      return ll ? { at: ll, label: String(hit!.label) } : null
+    }
+    const addressLike = /^\d{1,6}[a-z]?\s+\S/i.test(pq.place.trim())
+    if (!addressLike) { const m = await byName(); if (m) return m }
+    if (!this.ctx.geocoders?.length) return addressLike ? await byName() : null
     try {
       const found = await geocodeAddress(pq.place, this.ctx.geocoders, this.ctx.live.view)
       const best = found.results[0]
-      if (!best || best.score < 80) return null
+      if (!best || best.score < 80) return addressLike ? await byName() : null
       return { at: best.location, label: niceAddress(String(best.label || pq.place).split(',')[0]), location: best.location }
     } catch (e) { return null }
   }
@@ -3272,7 +3344,8 @@ export class Mind {
     }
     if (/^(?:repeat(?: that)?|say that again|what did you (?:say|find))[.!?]*$/i.test(input.trim())) return this.lastReply || { text: 'Ask me about a layer or tool first.', mood: 'talk' }
     const number = resultNumber(input)
-    if (number !== null && (this.addressChoices || this.lastResults.length || !/^\d+[.!?]*$/.test(input))) {
+    // A number far past the list ("zoom to 81501") is not a pick from it.
+    if (number !== null && number <= Math.max(50, this.lastResults.length) && (this.addressChoices || this.lastResults.length || !/^\d+[.!?]*$/.test(input))) {
       if (this.addressChoices) return this.chooseAddress(this.addressChoices.sequence, number - 1)
       const result = this.lastResults[number - 1]
       if (!result) return { text: 'There is no result with that number in my last search. Run a search first, or choose a visible result.', mood: 'confused' }
@@ -3381,6 +3454,16 @@ export class Mind {
         try { const numbered = this.ctx.live.entries().filter(e => !e.isGroup && /\d/.test(e.title)); if (numbered.length && mentionedLayer(raw, numbered.map(e => schemaOf(this.ctx.live, e)))) address = null } catch (e) { }
       }
       // An explicitly named layer always keeps its feature-search semantics.
+      // "Zoom to district A", "go to 81501": something on the map by its name comes before the locator. A street address does not wait for that.
+      if (address && ['zoom', 'goto'].includes(it.name) && this.ctx.featureSearch && this.ctx.live.ready && !/^\d{1,6}[a-z]?\s+\S/i.test(address.trim())) {
+        const named = await this.featureNamed(address)
+        if (named) {
+          if (!this.ctx.live.isVisible(named.entry)) this.ctx.live.setVisible(named.entry, true)
+          try { await this.ctx.live.show(named) } catch (e) { }
+          this.lastResults = [named]; this.lastResultsAt = Date.now(); this.lastLayer = named.entry.path
+          return { text: `Here is **${named.label}**, in ${this.ctx.live.nameOf(named.entry)}.`, mood: 'pleased', results: [named] }
+        }
+      }
       if (address && !(it.name === 'find' && it.scope && this.ctx.live.find(it.scope))) return await this.locateAddress(address)
       // "... in chat": rows in the conversation, not the Table widget.
       const inChat = /\s+in (?:the )?chat$/i.test(raw) && /^show table\b/i.test(raw)
@@ -4687,7 +4770,7 @@ export class Mind {
   }
 
   /** "What zoning types are there", "what values can status have": a field's code list, from the live layers. */
-  values (target: string, raw: string): Reply {
+  async values (target: string, raw: string): Promise<Reply> {
     const live = this.ctx.live
     const want = flat(target).split(' ').filter(w => w.length > 1).map(w => w.replace(/s$/, ''))
     const matches = (s: string) => { const ws = flat(s).split(' ').map(w => w.replace(/s$/, '')); return want.every(w => ws.includes(w)) || ws.some(w => want.includes(w)) }
@@ -4725,6 +4808,14 @@ export class Mind {
     // The deep scan may know the list even when the layer is not on the map.
     const doc = this.ctx.index.search(`${target} values types`, { limit: 1, kinds: ['domain'] })[0]
     if (doc && doc.score >= 2) return { text: doc.doc.text, mood: 'talk', sources: [{ title: doc.doc.title, detail: 'Saved deep scan' }] }
+    // "What are the zip codes", "what are the land use types": the words with their last one are a layer's own name, so its features are the list.
+    const tailWord = (raw.match(/\b(types|kinds|values|codes|categories|classes|options|choices)\b/i) || ['', ''])[1]
+    for (const words of [`${target} ${tailWord}`.trim(), target]) {
+      if (!words) continue
+      try { const listed = await this.listFeatures(words); if (listed) return listed } catch (e) { }
+    }
+    // Or a question his data reader understands another way.
+    try { const read = await this.dataQuestion(raw, 'ask'); if (read && read.mood !== 'confused') return read } catch (e) { }
     return { text: `I could not find a list of ${target} values on this map. Ask "what fields does <layer> have" to see what a layer holds.`, mood: 'confused', suggest: ['List layers'] }
   }
 
@@ -4786,7 +4877,7 @@ export class Mind {
     try {
       const reply = await analyzeLayer(live, e, { kind: 'browse', layer: e.key, inView: false, limit: Math.max(10, this.ctx.maxResults) }, Math.max(10, this.ctx.maxResults))
       const t = live.target(e)
-      const nameField = t?.displayField || (Array.from(t?.fields || []) as any[]).find(x => /name|title|label/i.test(x.name))?.name
+      const nameField = labelField(t) || undefined
       const rows = reply.table?.rows || []
       const col = reply.table?.columns.findIndex(c => c && nameField && flat(c) === flat(fieldLabel({ name: nameField, alias: (Array.from(t?.fields || []) as any[]).find(x => x.name === nameField)?.alias }))) ?? -1
       const names = col >= 0 ? rows.map(r => r[col]).filter(Boolean) : []
@@ -4938,6 +5029,17 @@ export class Mind {
     }
     const w = this.ctx.index.resolve(target, ['widget'], 2)
     if (w) return this.open(target, raw)
+    // Something on the map by its name ("district A", "81501", "Canyon View Park"), in a layer that is on or off,
+    // before the words are tried as an address. A street address goes straight to the locator.
+    if (this.ctx.featureSearch && live.ready && !/^\d{1,6}[a-z]?\s+\S/i.test(target.trim())) {
+      const named = await this.featureNamed(target)
+      if (named) {
+        if (!live.isVisible(named.entry)) live.setVisible(named.entry, true)
+        try { await live.show(named) } catch (e) { }
+        this.lastResults = [named]; this.lastResultsAt = Date.now(); this.lastLayer = named.entry.path
+        return { text: `Here is **${named.label}**, in ${live.nameOf(named.entry)}.`, mood: 'pleased', results: [named] }
+      }
+    }
     if (this.ctx.geocoders?.length) return this.locateAddress(target)
     return this.find(target, undefined, raw)
   }
