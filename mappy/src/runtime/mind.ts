@@ -657,7 +657,9 @@ export class Mind {
     }
     reply = this.offerAssistant(input, reply)
     // Only mention real fixes, not "whats" to "what's".
-    const fixed = read.swaps.filter(([a, b]) => a.replace(/['’]/g, '').toLowerCase() !== b.replace(/['’]/g, '').toLowerCase())
+    // Nor one thing and several of it ("parcels" read as "parcel"): the same word either way.
+    const bare = (w: string): string => w.replace(/['’]/g, '').toLowerCase().replace(/ies$/, 'y').replace(/(?:es|s)$/, '')
+    const fixed = read.swaps.filter(([a, b]) => a.replace(/['’]/g, '').toLowerCase() !== b.replace(/['’]/g, '').toLowerCase() && bare(a) !== bare(b))
     this.lastReading = { input, read: read.text || input, swaps: fixed }
     // An answer from Claude was to the words as typed (any language), so there is no reading to report.
     if (!fixed.length || reply.mood === 'sleep' || (this.ctx.serverAssistant && reply.sources?.[0]?.title === this.ctx.serverAssistant.label)) return reply
@@ -820,7 +822,7 @@ export class Mind {
       if (some && limitedTo && ['count', 'list', 'stat', 'attr'].includes(ask.kind) && !entry.isTable) actions.push({ type: 'ask', q: '__ask:map', label: 'Only show them on the map' })
       if (some && ask.kind === 'list' && limitedTo) reply.suggest = ['How many of those?', 'Show them in a table']
       // The layer is off: the answer still stands, and one click shows it.
-      if (!entry.isTable && !live.isVisible(entry)) actions.push({ type: 'layerOn', id: entry.key, label: `Turn on ${entry.title}` })
+      if (!entry.isTable && !live.isVisible(entry)) actions.push({ type: 'layerOn', id: entry.key, label: `Turn on ${live.nameOf(entry)}` })
       if (actions.length) reply.actions = actions.slice(0, 4)
       return reply
     } catch (error) {

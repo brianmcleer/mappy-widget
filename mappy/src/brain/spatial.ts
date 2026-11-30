@@ -78,7 +78,13 @@ export function splitSpatial (input: string): SpatialRead | null {
 
   // A notice list with no distance yet: the caller asks how far.
   m = t.match(/^(?:(?:make|create|build|get|give me|show me|i need) (?:me )?(?:a |an |the )?)?(?:public )?(?:notification|notice|noticing|mailing|mail(?:ing)? label) (?:list|labels?)\s+(?:for|of|around|near)\s+(.+)$/i) || t.match(/^(?:who|whom) (?:do|should|must|would) (?:i|we) (?:notify|notice|mail) (?:for|about|around|near)\s+(.+)$/i)
-  if (m) return { target: 'list parcels', anchor: trimAnchor(m[1]), relation: 'within', notify: true }
+  if (m) {
+    // "Mailing list for 250 Main St within 500 ft": the distance after the place.
+    const tail = m[1].match(/^(.+?),?\s+(?:within|out to|to|at|for|with(?: a)?(?: buffer of)?|buffered(?: by)?)\s+(\d[\d,.]*)\s*([a-z]+)\.?$/i)
+    const d = tail ? readDistance(tail[2], tail[3]) : null
+    if (tail && d) return { target: 'list parcels', anchor: trimAnchor(tail[1]), relation: 'within', feet: d.feet, distance: d.said, notify: true }
+    return { target: 'list parcels', anchor: trimAnchor(m[1]), relation: 'within', notify: true }
+  }
 
   // "Which district has the most hydrants", "what ward has the fewest parks".
   m = t.match(/^(?:which|what) (.+?) (?:has|have|contains?|holds?) (?:the )?(most|fewest|least|highest number of|lowest number of|largest number of|smallest number of) (.+)$/i)
