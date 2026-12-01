@@ -2120,6 +2120,12 @@ test('keepsakes: passport stamps, the usual, a birthday, a nickname and a promis
   const kept = {}
   const store = { get: k => (k in kept ? kept[k] : null), set: (k, v) => { if (v === null) delete kept[k]; else kept[k] = v } }
   const mind = new Mind({ live, index: new MappyIndex([]), model: {}, hints: new Map(), name: 'Mappy', appTitle: 'T', featureSearch: true, maxResults: 8, showInLayerList: false, layerListIds: [], layerListLabel: '', store })
+  // The clock is held at noon on a weekday for this part: Early Bird (4 to 7), Night Owl (after 10) and Weekender are stamps
+  // too, and whenever the suite happened to run in those hours they joined in and changed the wording.
+  const RealDate = Date
+  const pinned = new RealDate(2026, 10, 17, 12).getTime()
+  global.Date = class extends RealDate { constructor (...a) { if (a.length) super(...a); else super(pinned) } static now () { return pinned } }
+  try {
   const first = await mind.respond('turn on parcels')
   assert.match(first.text, /New stamps in your passport: 📄 \*\*First Fold\*\*, 🗂️ \*\*Layer Peeker\*\*/); assert.match(first.text, /my stamps/)
   assert.doesNotMatch((await mind.respond('turn on parcels')).text, /stamp/)
@@ -2175,6 +2181,7 @@ test('keepsakes: passport stamps, the usual, a birthday, a nickname and a promis
   layer.visible = false
   assert.doesNotMatch((await plainMind.respond('turn on parcels')).text, /stamp/)
   assert.doesNotMatch((await plainMind.respond('my stamps')).text, /passport/)
+  } finally { global.Date = RealDate }
 })
 
 test('plain questions are read against what the layers hold: names, fields and values', async () => {
