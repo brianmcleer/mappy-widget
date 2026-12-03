@@ -1,0 +1,2297 @@
+{
+  "version": 2,
+  "generator": "exb-i18n-kit",
+  "parts": {
+    "runtime": {
+      "en": "c92586ed33ca",
+      "keys": 44,
+      "hashes": {
+        "_widgetLabel": "036bf0f532f2",
+        "askLabel": "8a1a83eb7dea",
+        "askPlaceholder": "fc630e35fcf7",
+        "ask": "3562777bc6a3",
+        "help": "d8830d7dfcb0",
+        "helpQuestion": "d8830d7dfcb0",
+        "close": "bbfa773e5a63",
+        "options": "6bf5da9c080b",
+        "conversation": "2a20c7503389",
+        "suggestions": "8866b11b5cce",
+        "you": "905cb326c779",
+        "results": "612e12d29278",
+        "resultsAnnounce": "940a23f2e65d",
+        "listAnnounce": "5d0c71e61051",
+        "zoomToResult": "4215bb7c419e",
+        "opensNewTab": "bf5b990386c7",
+        "thinking": "d08d8da0b3e1",
+        "characterLabel": "f87919a29cf3",
+        "characterHint": "3fbfe7416005",
+        "floatingNote": "92ef33d6cb02",
+        "hiddenNote": "3ac6f32fe6a1",
+        "showMappy": "49dc0e501b9e",
+        "designNote": "b6a35861e4c6",
+        "bulbLabel": "8f65a25399fd",
+        "menuLabel": "55af92199723",
+        "menuChat": "cb1200c41fb5",
+        "menuAnimate": "c0eea82fc3e3",
+        "menuTip": "5a0f4274b884",
+        "menuMove": "2c9e6c2451f2",
+        "menuReset": "c08f3312f13b",
+        "menuPause": "c96ee613e907",
+        "menuReadAloud": "83f49f2b2d04",
+        "menuTips": "4cf1b54b003a",
+        "menuHide": "6845a0d59d4a",
+        "tipsStopped": "36f53a887767",
+        "tipsStarted": "3171f1a6932b",
+        "movedTo": "6094a51bcff9",
+        "cornerLeft": "8cf5e846738f",
+        "cornerRight": "6dd426edeb95",
+        "chipTools": "e58fb2f09d68",
+        "chipLayers": "26834e50e25a",
+        "chipFind": "c7e3b5c2eb5e",
+        "chipHelp": "d8830d7dfcb0",
+        "chipAbout": "19415a402fdc"
+      },
+      "locales": {
+        "ar": {
+          "file": "55ca70c3e482",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "أنت",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "العرض {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "النمر",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "اختبئ {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "bg": {
+          "file": "393afdf7e4ad",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Ти...",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Показване {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Съвети",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Скриване {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "bs": {
+          "file": "801c3eb794d9",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 0,
+            "stale": 0,
+            "missing": 38
+          },
+          "entries": {}
+        },
+        "ca": {
+          "file": "4630bf1df2c1",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Vós",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Mostra {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Consells",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Oculta {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "cs": {
+          "file": "8d70711ed510",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Ty",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Zobrazit {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Tipy",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Skrýt {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "da": {
+          "file": "63d8d8ae6660",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Dig",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Vis {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Tips",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Skjul {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "de": {
+          "file": "ab62c7541026",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Sie",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Show {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Tipps",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Hüllen {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "el": {
+          "file": "b75b54420f59",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Εσύ.",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Εμφάνιση {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Συμβουλές",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Απόκρυψη {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "es": {
+          "file": "ad5dfdffaec5",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Tú.",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Show {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Consejos",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Oculto {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "et": {
+          "file": "997ad6636cda",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Sina",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Näita {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Nõuandeid",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Peida {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "fi": {
+          "file": "67d3388d5a29",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Sinä.",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Näytä {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Vinkkejä",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Piilota {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "fr": {
+          "file": "a8d0ac092076",
+          "counts": {
+            "esri": 5,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 35
+          },
+          "entries": {
+            "you": {
+              "t": "Toi",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Afficher {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Conseils",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Masquer {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "he": {
+          "file": "06562fbf8923",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "You You",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Show Show {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "טיפים",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "הסתר {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "hr": {
+          "file": "0563ce96cd5a",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Tebe.",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Prikaži {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Savjeti",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Sakrij {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "hu": {
+          "file": "04ac0fccad85",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Te!",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Megjelenítés {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Tippek",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Elrejtés {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "id": {
+          "file": "d2d55752b3c5",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Kau",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Tampilkan {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Tips",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Sembunyikan {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "it": {
+          "file": "7775b167334b",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "#",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Mostra {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Consigli",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Nascondi {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "ja": {
+          "file": "3b4a6ad6981f",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "お問い合わせ",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "イベント {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "ニュース",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "ログイン {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "ko": {
+          "file": "24425ca662a3",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "이름 *",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "이름 * {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "제품 정보",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "이름 * {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "lt": {
+          "file": "b40e50ea3f47",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Tu",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Rodyti {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Patarimai",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Slėpti {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "lv": {
+          "file": "4954d2b30656",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Jūs",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Parādīt {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Padomi",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Slēpt {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "no": {
+          "file": "7e65fa68801e",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Du",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Vis {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Tips",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Skjul {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "nl": {
+          "file": "82fe4c8c254a",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Jij",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Tonen {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Tips",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Verbergen {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "pl": {
+          "file": "0a29e3cfe876",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Ty",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Pokaż {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Wskazówki",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Ukryj {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "pt-br": {
+          "file": "13cf21fdadab",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Você.",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Mostrar {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Dicas",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Esconda-se {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "pt-pt": {
+          "file": "fa3c8c2eabef",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Você",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Mostrar {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Dicas",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Ocultar {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "ro": {
+          "file": "2f049c759856",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Tu",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Arată {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Sfaturi",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Ascunde {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "ru": {
+          "file": "2cbf1a1e9026",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Ты",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Показать {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Советы",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "прятаться {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "sk": {
+          "file": "e98862c641bb",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Ty",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Zobraziť {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Tipy",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Skryť {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "sl": {
+          "file": "cb6054aa919a",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Ti.",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Prikaži {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Nasveti",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Skrij {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "sr": {
+          "file": "c7f520c98063",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Tebe.",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Prikaži {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Napojnice",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Сакриј {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "sv": {
+          "file": "cef06bba5b79",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Du du",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Visa {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Tips",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Hide {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "th": {
+          "file": "49ebfe29009b",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "คุณ",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "แสดง {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "ข้อ แนะ",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "ซ่อน {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "tr": {
+          "file": "27aa44f5ef7e",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "You You You You You",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Show Show Show Show Show {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "İpuçları",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Hide Hide Gizle {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "zh-cn": {
+          "file": "38a9a7576d23",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "你们",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "显示 {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "提示",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "隐藏 {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "uk": {
+          "file": "c12a398fe14b",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Ви",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Почати {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Про нас",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Приват {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "vi": {
+          "file": "125fc3d3d4ef",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "Ngươi",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "Hiện {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "Mẹo",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "Ẩn {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "zh-hk": {
+          "file": "216cee477e21",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "你",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "顯示 {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "提示",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "隱藏 {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        },
+        "zh-tw": {
+          "file": "216cee477e21",
+          "counts": {
+            "esri": 6,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 4,
+            "stale": 0,
+            "missing": 34
+          },
+          "entries": {
+            "you": {
+              "t": "你",
+              "src": "machine",
+              "h": "905cb326c779"
+            },
+            "showMappy": {
+              "t": "顯示 {name}",
+              "src": "machine",
+              "h": "49dc0e501b9e"
+            },
+            "menuTips": {
+              "t": "提示",
+              "src": "machine",
+              "h": "4cf1b54b003a"
+            },
+            "menuHide": {
+              "t": "隱藏 {name}",
+              "src": "machine",
+              "h": "6845a0d59d4a"
+            }
+          }
+        }
+      }
+    },
+    "setting": {
+      "en": "06b7b3730815",
+      "keys": 87,
+      "hashes": {
+        "map": "ab478f3efc84",
+        "mapHint": "a583d4e36fcb",
+        "brain": "97fb724268c2",
+        "brainEmpty": "88025c3bb92a",
+        "brainBuilt": "b606f6f324ee",
+        "scanWebMaps": "a7cc0def461e",
+        "scanServices": "1208bbbff9fc",
+        "scanItems": "80f68cfa5202",
+        "scanManifests": "b10048405c0d",
+        "scanEsriDocs": "4c2b1d3f128a",
+        "scanGuides": "7fb81f60a937",
+        "maxLayers": "55f3fb79963c",
+        "runScan": "d5a39d2229cc",
+        "rescan": "2b38dba54eb0",
+        "cancel": "77dfd2135f4d",
+        "scanning": "bd5e8d69eeb5",
+        "scanDone": "eb0a87e57e83",
+        "scanFailed": "d6576c7ee3e0",
+        "folderTitle": "b706593386e4",
+        "folderHint": "c3cc1c8abf6e",
+        "folderOnlyUsed": "1398fabffda0",
+        "scanFolder": "acbf124d50fd",
+        "folderNoPicker": "472adc33810a",
+        "folderDone": "ba6e4e2a6253",
+        "clearBrain": "762f8866d638",
+        "helpFilesTitle": "b378aaa9175e",
+        "helpFilesHint": "725e14b15a2b",
+        "scanHelpFiles": "36810ee76765",
+        "docsTitle": "b8d314756d95",
+        "docsHint": "c3d8672b6bb8",
+        "pullDocs": "9920b8069ce1",
+        "docsDone": "31e443585c62",
+        "docsNone": "f4bc38639134",
+        "showInLayerList": "02eb34820f15",
+        "showInLayerListHint": "fff5bc1bef5d",
+        "tipStyle": "6842f9097d19",
+        "tipBulb": "372df43f752a",
+        "tipPop": "163620c97755",
+        "typewriter": "4ef0155a6615",
+        "allowReadAloud": "a097e53bceb6",
+        "log": "c87367727748",
+        "tryIt": "7ddd66b689c9",
+        "tryHint": "1cb47c4548db",
+        "tryPlaceholder": "485d1a558576",
+        "knowledge": "5cb44afe4d36",
+        "knowledgeHint": "695a808a35cb",
+        "question": "002ff598115d",
+        "answer": "a16a4eda7cb2",
+        "link": "0744e3e9f3dc",
+        "addFaq": "377e08d43a6c",
+        "remove": "e963907dac5c",
+        "notes": "70440046a3dc",
+        "notesHint": "13175a58782b",
+        "character": "ee9946c82d4a",
+        "name": "709a23220f2c",
+        "greeting": "9c983d4eabe9",
+        "greetingHint": "df5ff22f78dd",
+        "display": "574ff9b0c49c",
+        "floating": "eda3153e0e65",
+        "inline": "1b420127579e",
+        "corner": "8c026232915b",
+        "bottomRight": "c2fc57681a0f",
+        "bottomLeft": "1a7ce96fd009",
+        "size": "b7152342a267",
+        "small": "c74fd9714e38",
+        "medium": "d404968ea90b",
+        "large": "738fd1d2452f",
+        "bubble": "133e0917fd87",
+        "classic": "4829ca183d8b",
+        "theme": "de2e8edebef2",
+        "draggable": "b195a1009344",
+        "greetFirst": "3bdd5c3e5ea7",
+        "behavior": "70cb647a88bd",
+        "tips": "1eaa95f78c2c",
+        "tipInterval": "6589537613c7",
+        "featureSearch": "17872d6c4c44",
+        "notifyLists": "d427021ca1b9",
+        "parcelLayer": "7c80182555bf",
+        "parcelLayerHint": "10930edced2b",
+        "notifyListsHint": "6198347b9005",
+        "maxResults": "83714b501e91",
+        "chips": "910412a005bf",
+        "chipsHint": "be72f12e57be",
+        "telemetry": "7f16d779903e",
+        "telemetryMisses": "ac6fcce08d5e",
+        "telemetryMissesHint": "42e12a054dc6",
+        "telemetryHint": "11a19f41020d"
+      },
+      "locales": {
+        "ar": {
+          "file": "d2f872d49296",
+          "counts": {
+            "esri": 12,
+            "esri-check": 1,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "القياس عن بعد",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "bg": {
+          "file": "539c3975f9f5",
+          "counts": {
+            "esri": 11,
+            "esri-check": 2,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Използване на телеметрия",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "bs": {
+          "file": "b57a71418f34",
+          "counts": {
+            "esri": 13,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Telemetrija korištenja",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "ca": {
+          "file": "b1422f7fe452",
+          "counts": {
+            "esri": 11,
+            "esri-check": 1,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 2,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "notes": {
+              "t": "Notes",
+              "src": "machine",
+              "h": "70440046a3dc"
+            },
+            "telemetry": {
+              "t": "Utilitza telemetria",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "cs": {
+          "file": "e16acb2198d6",
+          "counts": {
+            "esri": 10,
+            "esri-check": 3,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Použití telemetrie",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "da": {
+          "file": "4b046ecfa1f9",
+          "counts": {
+            "esri": 12,
+            "esri-check": 1,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Brug telemetri",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "de": {
+          "file": "7e8d25fd0edc",
+          "counts": {
+            "esri": 12,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 2,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "name": {
+              "t": "Name",
+              "src": "machine",
+              "h": "709a23220f2c"
+            },
+            "telemetry": {
+              "t": "Nutzungstelemetrie",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "el": {
+          "file": "f6b6970d2e7b",
+          "counts": {
+            "esri": 9,
+            "esri-check": 4,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Τηλεμετρία χρήσης",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "es": {
+          "file": "63c6d4beb1ca",
+          "counts": {
+            "esri": 11,
+            "esri-check": 2,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Telemetría de uso",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "et": {
+          "file": "37180b190c95",
+          "counts": {
+            "esri": 13,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Telemeetria kasutamine",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "fi": {
+          "file": "414f6753f5ed",
+          "counts": {
+            "esri": 13,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Käyttötelemetria",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "fr": {
+          "file": "b0bdc109c8c6",
+          "counts": {
+            "esri": 11,
+            "esri-check": 1,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 2,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "notes": {
+              "t": "Annexe",
+              "src": "machine",
+              "h": "70440046a3dc"
+            },
+            "telemetry": {
+              "t": "Télémétrie d'utilisation",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "he": {
+          "file": "20a53d75d25b",
+          "counts": {
+            "esri": 13,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "שימוש בTelemetry",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "hr": {
+          "file": "b57a71418f34",
+          "counts": {
+            "esri": 13,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Telemetrija korištenja",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "hu": {
+          "file": "593bcb298a2a",
+          "counts": {
+            "esri": 13,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "A telemetria használata",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "id": {
+          "file": "84f65b48f913",
+          "counts": {
+            "esri": 13,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Penggunaan telemetri",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "it": {
+          "file": "e521f2ea09c4",
+          "counts": {
+            "esri": 11,
+            "esri-check": 2,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Telemetria di utilizzo",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "ja": {
+          "file": "2f565c6d903f",
+          "counts": {
+            "esri": 13,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "使用法 テレメトリー",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "ko": {
+          "file": "bd7ba1a427ab",
+          "counts": {
+            "esri": 13,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "사용법 telemetry",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "lt": {
+          "file": "5095d7f83350",
+          "counts": {
+            "esri": 12,
+            "esri-check": 1,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Naudojimo telemetrija",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "lv": {
+          "file": "8d947c02e4e3",
+          "counts": {
+            "esri": 11,
+            "esri-check": 2,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Telemetrijas izmantošana",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "no": {
+          "file": "97d8db8812f7",
+          "counts": {
+            "esri": 11,
+            "esri-check": 2,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Bruk telemetri",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "nl": {
+          "file": "b90bd1d26580",
+          "counts": {
+            "esri": 12,
+            "esri-check": 1,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Gebruik telemetrie",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "pl": {
+          "file": "f18c1473e6b1",
+          "counts": {
+            "esri": 10,
+            "esri-check": 3,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Telemetria użytkowa",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "pt-br": {
+          "file": "10a81f5f2571",
+          "counts": {
+            "esri": 13,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Telemetria de uso",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "pt-pt": {
+          "file": "52aec2020660",
+          "counts": {
+            "esri": 12,
+            "esri-check": 1,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Telemetria de uso",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "ro": {
+          "file": "4bd06c50b07a",
+          "counts": {
+            "esri": 12,
+            "esri-check": 1,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Utilizarea telemetriei",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "ru": {
+          "file": "82e32dd24659",
+          "counts": {
+            "esri": 10,
+            "esri-check": 3,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Использование телеметрии",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "sk": {
+          "file": "a64f378ec271",
+          "counts": {
+            "esri": 12,
+            "esri-check": 1,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Využitie telemetrie",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "sl": {
+          "file": "a7321a1ac32d",
+          "counts": {
+            "esri": 11,
+            "esri-check": 2,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Telemetrija uporabe",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "sr": {
+          "file": "c23ee52bee52",
+          "counts": {
+            "esri": 13,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Upotreba telemetrije",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "sv": {
+          "file": "6fb2f26f79cc",
+          "counts": {
+            "esri": 12,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 2,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "medium": {
+              "t": "Medium",
+              "src": "machine",
+              "h": "d404968ea90b"
+            },
+            "telemetry": {
+              "t": "Använd telemetri",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "th": {
+          "file": "77c73f2ab2e8",
+          "counts": {
+            "esri": 13,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "การโทรคมนาคม",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "tr": {
+          "file": "f3c446ebefdb",
+          "counts": {
+            "esri": 12,
+            "esri-check": 1,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Kullanım telemetri",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "zh-cn": {
+          "file": "08a043ca04c8",
+          "counts": {
+            "esri": 11,
+            "esri-check": 2,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "用法遥测",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "uk": {
+          "file": "048f0cc09113",
+          "counts": {
+            "esri": 13,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Телеметрія",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "vi": {
+          "file": "792e3044d154",
+          "counts": {
+            "esri": 13,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "Theo dõi sử dụng",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "zh-hk": {
+          "file": "d6b6663eec87",
+          "counts": {
+            "esri": 13,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "用法遥測",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        },
+        "zh-tw": {
+          "file": "d6b6663eec87",
+          "counts": {
+            "esri": 13,
+            "esri-check": 0,
+            "community": 0,
+            "manual": 0,
+            "existing": 0,
+            "machine": 1,
+            "stale": 0,
+            "missing": 73
+          },
+          "entries": {
+            "telemetry": {
+              "t": "用法遥測",
+              "src": "machine",
+              "h": "7f16d779903e"
+            }
+          }
+        }
+      }
+    }
+  }
+}

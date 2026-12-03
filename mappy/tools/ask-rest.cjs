@@ -31,16 +31,6 @@ const CENTER = (flag('--center')[0] || '0,0').split(',').map(Number)
 const QUESTIONS = (() => { const out = []; for (let i = 0; i < argv.length; i++) { if (['--layer', '--locator', '--center', '--service', '--parcels'].includes(argv[i])) { i++; continue } if (argv[i] === '--file') { out.push(...fs.readFileSync(argv[++i], 'utf8').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'))); continue } if (!argv[i].startsWith('--')) out.push(argv[i]) } return out })()
 if ((!LAYERS.length && !SERVICES.length) || !QUESTIONS.length) { console.error('Usage: node tools/ask-rest.cjs [--service <MapServer url>] [--layer "Title=<layer url>"] [--locator <GeocodeServer url>] [--file questions.txt] [--owners] [--log] "question" ...'); process.exit(2) }
 let calls = 0
-// Big request values are written to a folder of this run's own (made with a random name, readable by this user only),
-// never to a guessable name in the shared temp folder. It is removed when the run ends.
-let scratchDir = ''
-function scratch () {
-  if (!scratchDir) {
-    scratchDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'mappy-ask-'))
-    process.on('exit', () => { try { fs.rmSync(scratchDir, { recursive: true, force: true }) } catch (e) { } })
-  }
-  return scratchDir
-}
 function post (url, params) {
   calls++
   const args = ['-sS', '--max-time', '60', '-X', 'POST', url]
@@ -49,7 +39,7 @@ function post (url, params) {
     if (params[k] === undefined || params[k] === null) continue
     const v = typeof params[k] === 'string' ? params[k] : JSON.stringify(params[k])
     // Big values (a district's outline) go through a file: a command line has a size limit.
-    if (v.length > 4000) { const f = path.join(scratch(), `${calls}-${k.replace(/[^a-z0-9]/gi, '')}.txt`); fs.writeFileSync(f, v, { flag: 'wx', mode: 0o600 }); tmp.push(f); args.push('--data-urlencode', `${k}@${f}`) } else args.push('--data-urlencode', `${k}=${v}`)
+    if (v.length > 4000) { const f = path.join(require('node:os').tmpdir(), `mappy-real-${process.pid}-${calls}-${k}.txt`); fs.writeFileSync(f, v); tmp.push(f); args.push('--data-urlencode', `${k}@${f}`) } else args.push('--data-urlencode', `${k}=${v}`)
   }
   return new Promise((resolve, reject) => execFile('curl', args, { maxBuffer: 64 * 1024 * 1024 }, (err, out) => { for (const f of tmp) { try { fs.unlinkSync(f) } catch (e) { } } if (err) return reject(err); try { const j = JSON.parse(out); if (j.error) return reject(new Error(`${j.error.code} ${j.error.message} ${(j.error.details || []).join(' ')}`)); resolve(j) } catch (e) { reject(new Error('Not JSON: ' + out.slice(0, 200))) } }))
 }
