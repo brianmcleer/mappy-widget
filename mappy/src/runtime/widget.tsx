@@ -56,6 +56,9 @@ import type { Mood, PointDir } from './components/MappyCharacter'
 import ChatBubble from './components/ChatBubble'
 import type { ChatMsg } from './components/ChatBubble'
 import MappyMenu from './components/MappyMenu'
+import HelpPopup from './components/HelpPopup'
+import { buildHelpSections } from './helpSections'
+import type { HelpFeatures } from './helpSections'
 import type { MenuItem } from './components/MappyMenu'
 import { injectStyles, CLASSIC, themeColors } from './styles'
 import { play, soundFor } from './sounds'
@@ -388,6 +391,7 @@ export default function Widget (props: Props): any {
     if (done) store('mappy-chat-size:' + appId, fit ? JSON.stringify(fit) : null)
   }, [appId])
   const [bulb, setBulb] = React.useState<Reply | null>(null)
+  const [helpOpen, setHelpOpen] = React.useState(false)
   const [menu, setMenu] = React.useState<{ x: number, y: number, returnTo: HTMLElement | null } | null>(null)
   const [lookAt, setLookAt] = React.useState<{ x: number, y: number } | null>(null)
   const [pointDir, setPointDir] = React.useState<PointDir | null>(null)
@@ -802,6 +806,7 @@ export default function Widget (props: Props): any {
       })
     } },
     { id: 'chat', label: __t('menuChat'), onSelect: () => { if (!open) toggleChat(); else focusInput() } },
+    { id: 'help', label: __t('helpTitle'), onSelect: () => setHelpOpen(true) },
     { id: 'animate', label: __t('menuAnimate'), onSelect: animate },
     { id: 'tip', label: __t('menuTip'), onSelect: () => { const t = mind.tip(); if (t) { say(t.text, t); openChat(false) } } },
     ...(floating ? [{ id: 'move', label: __t('menuMove'), separatorBefore: true, onSelect: () => swapCorner() }, { id: 'reset', label: __t('menuReset'), onSelect: resetPos }] : []),
@@ -963,6 +968,7 @@ export default function Widget (props: Props): any {
       onClose={() => closeChat(true)}
       onReset={() => { if (!busyRef.current) { setMessages([]); store(chatKey, null, true); void mind.respond('forget context'); greet() } }}
       onMenu={(el) => { const r = el.getBoundingClientRect(); openMenuAt(r.left, r.bottom + 4, el) }}
+      onHelp={() => setHelpOpen(true)}
       onTyping={setTyping}
       inputRef={inputRef}
       docked={desktop ? { avatar: miniChar, subtitle: appTitle, onReturn: desktopWindow.close } : undefined}
@@ -1002,6 +1008,31 @@ export default function Widget (props: Props): any {
     </div>
   )
 
+  // Help guide (WIDGETHANDOFF Section 10). Flags come from the same checks the menu and chat use.
+  // No first-run hint on purpose: his greeting on a first visit already does that job.
+  const helpFeatures: HelpFeatures = {
+    floating,
+    draggable: floating && !desktop && cfg.draggable !== false,
+    featureSearch: cfg.featureSearch !== false,
+    tips: cfg.tipsEnabled !== false,
+    readAloud: cfg.allowReadAloud !== false && typeof window !== 'undefined' && speaker.available(),
+    voice: typeof window !== 'undefined' && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition),
+    saveChat: true
+  }
+  const helpT = (id: string, values?: Record<string, string>): string => __t(id, { name, ...(values || {}) })
+  const helpEl = (
+    <HelpPopup
+      open={helpOpen}
+      onClose={() => { setHelpOpen(false) }}
+      sections={buildHelpSections(helpT, helpFeatures)}
+      title={__t('helpTitle')}
+      intro={helpT('helpIntro')}
+      searchPlaceholder={__t('helpSearchPlaceholder')}
+      noMatches={__t('helpNoMatches')}
+      closeLabel={__t('close')}
+    />
+  )
+
   const menuEl = menu && (
     <MappyMenu
       x={menu.x}
@@ -1028,6 +1059,7 @@ export default function Widget (props: Props): any {
       )}
       {bubble}
       {menuEl}
+      {helpEl}
     </div>
   )
 

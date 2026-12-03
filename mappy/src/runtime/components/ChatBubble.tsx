@@ -47,6 +47,8 @@ interface Props {
   onClose: () => void
   onReset: () => void
   onMenu: (anchor: HTMLElement) => void
+  /** Opens the help guide (WIDGETHANDOFF Section 10). Without it the ? button asks "What can you do?" as before. */
+  onHelp?: () => void
   onTyping: (typing: boolean) => void
   /** Typeahead: requests that continue what has been typed so far (may look addresses up, so it can be async). */
   complete?: (prefix: string, signal?: AbortSignal) => string[] | Promise<string[]>
@@ -344,7 +346,9 @@ export default function ChatBubble (props: Props): any {
           ? <div className='mappy-titles'><h2 id={titleId}>{props.name}</h2>{props.docked.subtitle && <span className='mappy-sub'>{props.docked.subtitle}</span>}</div>
           : <h2 id={titleId}>{props.name}</h2>}
         <button type='button' className='mappy-iconbtn' title={__t('options')} aria-label={__t('options')} aria-haspopup='menu' onClick={(e: any) => props.onMenu(e.currentTarget)}>{'⋯'}</button>
-        <button type='button' className='mappy-iconbtn' title={__t('help')} aria-label={__t('help')} onClick={() => send(__t('helpQuestion'))}>?</button>
+        {props.onHelp
+          ? <button type='button' className='mappy-iconbtn' title={__t('helpTitle')} aria-label={__t('helpTitle')} onClick={props.onHelp}>?</button>
+          : <button type='button' className='mappy-iconbtn' title={__t('help')} aria-label={__t('help')} onClick={() => send(__t('helpQuestion'))}>?</button>}
         {props.docked
           ? <button type='button' className='mappy-iconbtn' title='Return to the app window' aria-label='Return to the app window' onClick={props.docked.onReturn} style={{ fontSize: '1.1rem' }}>{'↩'}</button>
           : <button type='button' className='mappy-iconbtn' title={__t('close')} aria-label={__t('close')} onClick={props.onClose}>{'×'}</button>}

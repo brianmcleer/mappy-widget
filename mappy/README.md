@@ -27,6 +27,7 @@ The assistant runs in the browser. There is no model download, API key, outside 
 - **Understands people.** Ranked retrieval (BM25) with GIS synonyms (parcel, property, lot...), light stemming, prefix matching and typo tolerance, plus intent rules for commands ("turn on zoning", "find 123 Main St", "what's in hydrants", "how many parcels in view").
 - **Personality.** Eyes follow the pointer, he blinks, waves, thinks, searches with a magnifier, celebrates, dozes off when ignored, and tells (bad) map jokes. Optional "Did you know?" tips and a "looks like you're hunting for something" nudge after lots of panning. Users can stop tips with one click.
 - **Draggable**, remembers where the user put him, classic yellow bubble or the app's theme colors, three sizes, either corner, floating over the app or inside the widget box.
+- **Help guide.** The question mark at the top of the chat, or Help in his menu, opens a short searchable guide that only describes what is turned on in this app.
 - **Accessible.** Keyboard operable, labeled controls, polite live region for answers, respects reduced motion.
 
 ## Layers, the way the layer list shows them

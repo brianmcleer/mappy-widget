@@ -1,3 +1,8 @@
+## 1.13.0 (2026-12-03)
+
+- Help guide, the same one the other GIS Division widgets have: the question mark at the top of the chat (and Help in his menu) opens a short, searchable guide instead of asking "What can you do?". Explore still asks him that. Sections: Start here, What you can ask, The buttons in the chat, His menu, Moving him around, If something looks wrong, Good to know. Each line shows only when its feature is on in this app (feature search, tips, read aloud, voice, dragging). No first-run banner: his greeting on a first visit already does that job.
+- Built for Experience Builder 1.22 (`exbVersion` 1.22.0).
+
 ## 1.12.0 (2026-11-25)
 
 - Hands a place to another widget. Wire any widget's message action to Mappy's new "Location changes" trigger (Action tab) and people can ask for it by its label: "property report for 250 Main St", "run the site lookup on this parcel", "report for it". He finds the place, opens the widget and publishes Experience Builder's standard location message; after finding an address he offers a button for each wired widget. Nothing is named in Mappy: the widgets and their names come from the app's own wiring. See docs/hand-off-to-widgets.md.
