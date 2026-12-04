@@ -13,6 +13,7 @@ import type { LayerEntry, LiveMap } from './live'
 import { withTimeout, feetBetween } from './live'
 import { toLatLon } from './project'
 import { fieldLabel } from '../brain/fields'
+import { labelField } from './label'
 
 const VALUES = new WeakMap<object, { [field: string]: string[] }>()
 const LOADING = new WeakMap<object, Promise<{ [field: string]: string[] }>>()
@@ -310,7 +311,9 @@ export async function runAsk (live: LiveMap, entry: LayerEntry, ask: Ask, max: n
   const placeOnly = !!scope && !askSaid(ask)
   const are = (count: number): string => placeOnly ? ` ${count === 1 ? 'is' : 'are'} ${scope!.said}` : ` match${count === 1 ? 'es' : ''}${read}`
   const fields = Array.from(target.fields || []) as QueryField[]
-  let display = fields.find(f => f.name === target.displayField) || fields.find(f => isText(f) && !hidden(f)) || fields.find(f => !hidden(f))
+  // The label the map's author chose (popup title, table, labels) before the service's display field.
+  const labelName = labelField(target)
+  let display = fields.find(f => f.name === labelName) || fields.find(f => f.name === target.displayField) || fields.find(f => isText(f) && !hidden(f)) || fields.find(f => !hidden(f))
   // A layer whose label says the same thing for every row (each burglary is "Burglary"): the rows are told apart by an address, a case number, a name.
   const settle = (features: any[]): void => {
     if (features.length < 2 || !display || new Set(features.map(g => String(g.attributes?.[display!.name] ?? ''))).size > 1) return

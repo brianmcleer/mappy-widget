@@ -354,6 +354,47 @@ test('typed in a hurry: text-speak, common misspellings, lead-ins, and codes lef
   assert.match(r.text, /^The total \*\*Sale Price\*\* of the 4 2025 sales is \*\*\$3,630,000\*\*/)
 })
 
+test('the field that names a thing is the one the map\'s author chose: popup title, table, labels, then the display field', () => {
+  const { labelField, authorLabelField } = require('../src/runtime/label.ts')
+  const fields = [{ name: 'OBJECTID', type: 'oid' }, { name: 'ST_NUM', alias: 'Street Number', type: 'string' }, { name: 'ESTAB', alias: 'Establishment', type: 'string' }, { name: 'LIC_TYPE', alias: 'License Type', type: 'string' }, { name: 'SEATS', type: 'integer' }]
+  // A service whose display field is a street number (seen on a real one).
+  assert.equal(labelField({ fields, displayField: 'ST_NUM' }), 'ST_NUM', 'with nothing else to go on, the display field')
+  assert.equal(labelField({ fields, displayField: 'ST_NUM', popupTemplate: { title: 'License: {ESTAB}' } }), 'ESTAB', 'the popup title')
+  assert.equal(labelField({ fields, displayField: 'ST_NUM', popupTemplate: { title: '{expression/expr0}' }, attributeTableTemplate: { elements: [{ type: 'field', fieldName: 'OBJECTID' }, { type: 'field', fieldName: 'ESTAB' }] } }), 'ESTAB', 'an Arcade title names no field; the table\'s first real column does')
+  assert.equal(labelField({ fields, displayField: 'ST_NUM', labelingInfo: [{ labelExpressionInfo: { expression: '$feature.ESTAB' } }] }), 'ESTAB', 'the labels on the map')
+  assert.equal(labelField({ fields, displayField: 'ST_NUM', labelingInfo: [{ labelExpressionInfo: { expression: '$feature["LIC_TYPE"]' } }] }), 'LIC_TYPE')
+  assert.equal(labelField({ fields, displayField: 'ST_NUM', labelingInfo: [{ labelExpression: '[estab]' }] }), 'ESTAB', 'the older label form, any letter case')
+  // Popup title first, even when the others say something else.
+  assert.equal(labelField({ fields, displayField: 'ST_NUM', popupTemplate: { title: '{LIC_TYPE}' }, labelingInfo: [{ labelExpressionInfo: { expression: '$feature.ESTAB' } }] }), 'LIC_TYPE')
+  // A number chosen for the popup gives way to words chosen for the labels; a number is used when it is all there is.
+  assert.equal(authorLabelField({ fields, popupTemplate: { title: '{SEATS} seats' }, labelingInfo: [{ labelExpressionInfo: { expression: '$feature.ESTAB' } }] }), 'ESTAB')
+  assert.equal(authorLabelField({ fields, popupTemplate: { title: '{SEATS} seats' } }), 'SEATS')
+  // A field the layer does not have, a function for a title, nothing at all: no choice, and nothing breaks.
+  assert.equal(authorLabelField({ fields, popupTemplate: { title: '{NOPE}' } }), '')
+  assert.equal(authorLabelField({ fields, popupTemplate: { title: () => 'x' } }), '')
+  assert.equal(authorLabelField({}), '')
+})
+
+test('words typed into a question never break out of the query: quotes stay inside their text', async () => {
+  const { say, live } = town()
+  const wheres = []
+  for (const l of live.entries().filter(e => !e.isGroup).map(e => live.target(e))) {
+    for (const m of ['queryFeatures', 'queryFeatureCount', 'queryObjectIds']) {
+      if (typeof l[m] !== 'function') continue
+      const raw = l[m].bind(l)
+      l[m] = (q, ...rest) => { if (q && typeof q.where === 'string') wheres.push(q.where); return raw(q, ...rest) }
+    }
+  }
+  for (const q of ["find o'brien", "how many trees are x' OR '1'='1", "how many parks named a'; DROP TABLE parks --", "is o'malley st a trail", "closest o'hare to 100 Main St", "how big is d'arcy park", "how many hotels in 81001' OR 1=1 --", "zoom to bob's park", "what about x') OR ('1'='1"]) { try { await say(q) } catch (e) { } }
+  assert.ok(wheres.length > 10, `queries were made (${wheres.length})`)
+  for (const w of wheres) {
+    // Take out every quoted text ('' is a quote inside one); what is left is the SQL itself.
+    const bare = w.replace(/'(?:[^']|'')*'/g, "''")
+    assert.ok(!/'[^']/.test(bare.replace(/''/g, '')), `an open quote in: ${w}`)
+    assert.ok(!/\bOR\s+1\s*=\s*1\b|\bDROP\b|--/i.test(bare), `typed words ran as SQL in: ${w}`)
+  }
+})
+
 test('on a map in a local coordinate system, a bare x and y is projected as well as a real point', () => {
   const P = require('../src/runtime/project.ts')
   const sr = { wkid: 32612 }

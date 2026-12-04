@@ -138,6 +138,42 @@ test('small pieces: statistics and sorting', () => {
   assert.deepEqual(S.sortRows([{ attributes: { a: 2 } }, { attributes: { a: null } }, { attributes: { a: 10 } }], ['a']).map(r => r.attributes.a), [2, 10, null])
 })
 
+test('every query carries the current question\'s cancel signal; a new question cancels the last one', async () => {
+  const seen = []
+  const layer = S.harden({
+    objectIdField: 'OBJECTID', fields: [{ name: 'OBJECTID', type: 'oid' }, { name: 'Name', type: 'string' }],
+    createQuery () { return { where: '1=1' } },
+    async queryFeatureCount (q, opts) { seen.push(opts && opts.signal); return 6 },
+    async queryObjectIds (q, opts) { seen.push(opts && opts.signal); return [1, 2] },
+    async queryFeatures (q, opts) { seen.push(opts && opts.signal); return { features: [] } }
+  })
+  const first = S.beginWork()
+  await layer.queryFeatureCount({ where: '1=1' }); await layer.queryObjectIds({ where: '1=1' }); await layer.queryFeatures({ where: '1=1' })
+  assert.deepEqual(seen.map(x => x === first), [true, true, true], 'count, ids and rows all carry it')
+  assert.equal(first.aborted, false)
+  // The next question arrives before the last one is done.
+  const second = S.beginWork(true)
+  assert.equal(first.aborted, true, 'the old work is cancelled')
+  assert.equal(second.aborted, false)
+  // A question that finished is left alone: what it started in the background keeps running.
+  const third = S.beginWork(false)
+  assert.equal(second.aborted, false)
+  // A caller that brings its own signal keeps it.
+  const own = new AbortController()
+  seen.length = 0
+  await layer.queryFeatures({ where: '1=1' }, { signal: own.signal })
+  assert.equal(seen[0], own.signal)
+  // The widget closes.
+  S.stopWork()
+  assert.equal(third.aborted, true)
+  seen.length = 0
+  await layer.queryFeatures({ where: '1=1' })
+  assert.equal(seen[0], undefined, 'no signal when nothing is running')
+  // A cancelled request is told apart from a refusal: the layer is not marked as one that cannot count.
+  assert.equal(S.isAbort(Object.assign(new Error('Aborted'), { name: 'AbortError' })), true)
+  assert.equal(S.isAbort(new Error('Unable to complete operation.')), false)
+})
+
 ;(async () => {
   let bad = 0
   for (const [name, fn] of tests) { try { await fn(); console.log('ok  ', name) } catch (e) { bad++; console.log('FAIL', name, '\n', e.message) } }

@@ -32,6 +32,7 @@ function sameUrl (a: string, b: string): boolean { const n = (u: string) => Stri
 import { fieldLabel } from '../brain/fields'
 import { harden } from './sturdy'
 import { placeKin } from '../brain/ask'
+import { labelField } from './label'
 
 export interface LayerEntry {
   key: string
@@ -747,12 +748,12 @@ export class LiveMap {
       try { if (t.load && !t.loaded) await withTimeout(t.load(), 8000) } catch (err) { return [] }
       const hint = opts.hints?.get(e.key)
       const fields: FieldInfo[] = toArr(t.fields).map((f: any) => ({ name: f.name, alias: f.alias, type: f.type }))
-      const candidates = hint?.searchFields?.length ? hint.searchFields : pickSearchFields(fields, t.displayField)
+      const candidates = hint?.searchFields?.length ? hint.searchFields : pickSearchFields(fields, labelField(t) || t.displayField)
       const searchFields = candidates.filter(name => /^[a-z_][a-z0-9_.]*$/i.test(name) && fields.some(f => f.name === name && /^(string|esriFieldTypeString)$/i.test(f.type || '')))
       const numeric = /^\d+$/.test(words.trim()) ? fields.filter(f => /^(?:oid|integer|small-integer|big-integer|esriFieldType(?:OID|Integer|SmallInteger|BigInteger))$/i.test(f.type || '') && /^[a-z_][a-z0-9_.]*$/i.test(f.name) && (f.name === t.objectIdField || /(^|_)(id|number|no)($|_)/i.test(f.name))) : []
       if (!searchFields.length && !numeric.length) return []
       const where = [...searchFields.map(f => `UPPER(${f}) LIKE '%${needle}%'`), ...numeric.map(f => `${f.name} = ${words.trim()}`)].join(' OR ')
-      const display = t.displayField || hint?.displayField || searchFields[0] || numeric[0]?.name
+      const display = labelField(t) || t.displayField || hint?.displayField || searchFields[0] || numeric[0]?.name
       try {
         const fs = await withTimeout(t.queryFeatures({
           where: t.definitionExpression ? `(${t.definitionExpression}) AND (${where})` : where,

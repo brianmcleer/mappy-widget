@@ -68,6 +68,7 @@ import { useTokens } from './theme'
 import { __setIntl, __t } from './i18n-t'
 import { beacon } from '../shared/beacon'
 import type { BeaconHandle } from '../shared/beacon'
+import { stopWork } from './sturdy'
 
 type Props = AllWidgetProps<IMConfig> & { id: string, useMapWidgetIds?: any, intl?: any }
 
@@ -822,7 +823,7 @@ export default function Widget (props: Props): any {
     try { if (cfg.telemetry === true) beaconRef.current = beacon.init(props as any) } catch (e) { }
     mind.ctx.beacon = beaconRef.current
     const t = setTimeout(() => setPhase('shown'), 800)
-    return () => { clearTimeout(t); clearTimeout(moodTimer.current); clearTimeout(pointTimer.current); live.unbind(); speaker.stop() }
+    return () => { clearTimeout(t); clearTimeout(moodTimer.current); clearTimeout(pointTimer.current); stopWork(); live.unbind(); speaker.stop() }
   }, [])
 
   React.useEffect(() => { mind.ctx.beacon = beaconRef.current }, [mind])

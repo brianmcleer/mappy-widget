@@ -1,3 +1,12 @@
+## Unreleased
+
+Checked against Esri's own developer guidance for the ArcGIS Maps SDK for JavaScript, Calcite and authentication ([Esri/esri-developer-agent-skills](https://github.com/Esri/esri-developer-agent-skills)); the full list is in [docs/esri-guidance.md](docs/esri-guidance.md). Most of it he already met. What changed:
+
+- The field that names a thing is now chosen the way Esri sets out: the popup's title, then the first column of the layer's table, then the field the map's labels are drawn from, then the service's display field. Lists, search results and "closest" answers use it. (A real service had a street number for its display field, so results were called "540".)
+- Old work is cancelled. Every layer query carries the current question's cancel signal; a new question that arrives before the last one finished cancels it, and so does closing the widget.
+- A test types quotes, `OR 1=1`, `--` and `DROP` into every kind of question and checks that typed words never leave their quotes in a query. (They did not before either; now it is tested.)
+- Settings: the US Census key box says the key is saved with the app and can be read by anyone who opens it.
+
 ## 1.13.0 (2026-12-03)
 
 - Help guide, the same one the other GIS Division widgets have: the question mark at the top of the chat (and Help in his menu) opens a short, searchable guide instead of asking "What can you do?". Explore still asks him that. Sections: Start here, What you can ask, The buttons in the chat, His menu, Moving him around, If something looks wrong, Good to know. Each line shows only when its feature is on in this app (feature search, tips, read aloud, voice, dragging). No first-run banner: his greeting on a first visit already does that job.

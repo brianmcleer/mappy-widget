@@ -82,6 +82,7 @@ import type { QueryField } from '../brain/analysis'
 import type { Ask } from '../brain/ask'
 import { numericField, sizeField } from '../brain/analysis'
 import { lineLength, totalLength, sayValue, rankLines, rankAreas, shapeAcres, schemaOf, loadValues, runAsk, probeText } from './ask'
+import { beginWork } from './sturdy'
 import { placeKin } from '../brain/ask'
 import { parseCare, contactActions, contactText, stuckLine, readMisses, addMiss, missesText, missesMail, missesCsv, maskNumbers, worthKeeping, privacyText } from '../brain/care'
 import type { Contact, Miss } from '../brain/care'
@@ -186,6 +187,8 @@ export class Mind {
   /** The reply that answered it: follow-ups ("who owns it", "which ones are over 5 acres") apply while it is the latest thing said. */
   private lastAskReply: Reply | null = null
   private lastAskAt = 0
+  /** How many questions are being answered right now (more than one when a new one arrives before the last is done). */
+  private answering = 0
   /** The value an area question last answered with (a zoning code, a district), for "what does that mean". */
   private lastNamed: { value: string, at: number } | null = null
   /** The layer whose areas were last ranked by measuring their shapes. */
@@ -454,7 +457,11 @@ export class Mind {
     this.keepsakeTurn = false
     const startedAt = Date.now(); const layerBefore = this.lastLayer; let filtersBefore = 0
     try { filtersBefore = this.ctx.live.filtered().length } catch (e) { }
-    const reply = await this.respondInner(input)
+    // Queries still running for a question that was not finished are cancelled; this one gets a signal of its own.
+    beginWork(this.answering > 0)
+    this.answering++
+    let reply: Reply
+    try { reply = await this.respondInner(input) } finally { this.answering = Math.max(0, this.answering - 1) }
     const handoffLabel = this.ctx.assistant?.label || this.ctx.serverAssistant?.label
     const real = !control && !/^__/.test(input) && !META.has(parseIntent(input).name) && !parseCare(input) && !(handoffLabel && parseHandoff(input, handoffLabel))
     if (real && !(EMOTIONS as readonly string[]).includes(reply.mood || '')) this.lastInput = input

@@ -100,6 +100,7 @@ export default function PlaceSection (props: Props): any {
       {chosen.includes('census') && <SettingRow flow='wrap' label='US Census API key'>
         <TextInput size='sm' type='text' autoComplete='off' spellCheck={false} data-lpignore='true' data-1p-ignore='true' data-bwignore='true' data-form-type='other' style={full} defaultValue={censusKeyOk(props.censusKey) ? props.censusKey : ''} placeholder='Free from api.census.gov/data/key_signup.html' aria-label='US Census API key' onAcceptValue={(v: string) => { const k = String(v || '').trim(); setKeyNote(k && !censusKeyOk(k) ? 'That is not a Census key (40 letters and digits), so it was not kept.' : ''); props.set('censusKey', censusKeyOk(k) ? k : '') }} />
         {keyNote && <Hint>{keyNote}</Hint>}
+        {censusKeyOk(props.censusKey) && <Hint>The key is saved with the app, so anyone who opens the app can read it. It is only used here, when facts are built: clear the box afterwards if you would rather not leave it.</Hint>}
       </SettingRow>}
       <ButtonPair>
         <FullButton type='primary' onClick={build} disabled={busy}>{busy ? 'Building...' : 'Build facts from open sources'}</FullButton>

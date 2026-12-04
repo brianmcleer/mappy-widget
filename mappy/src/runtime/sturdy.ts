@@ -10,6 +10,27 @@
 /** How many pages of plain rows are read for one answer before giving up (a page is the service's own limit, often 1,000 or 2,000). */
 const MAX_PAGES = 30
 
+/*
+  Cancelling old work. Every layer query made while one question is being answered carries that question's
+  AbortSignal. When the next question starts before the last one finished, or the widget closes, the signal
+  is aborted: the browser drops the requests still in flight, and their answers are never worked on.
+  (Esri's guidance for the Maps SDK: pass an AbortSignal, and cancel old work before starting new work.)
+*/
+let work: AbortController | null = null
+/** Start a piece of work: anything still running from the last one is cancelled. Returns its signal. */
+export function beginWork (cancelLast = true): AbortSignal | null {
+  if (typeof AbortController === 'undefined') return null
+  if (cancelLast && work) { try { work.abort() } catch (e) { } }
+  work = new AbortController()
+  return work.signal
+}
+/** Cancel whatever is running (the widget is closing). */
+export function stopWork (): void { if (work) { try { work.abort() } catch (e) { } } work = null }
+/** The request options with the current work's signal, unless the caller brought its own. */
+const signed = (opts?: any): any => (!work || opts?.signal) ? opts : { ...(opts || {}), signal: work.signal }
+/** True for an error that only says the request was cancelled. */
+export const isAbort = (e: any): boolean => e?.name === 'AbortError' || /abort/i.test(String(e?.name || '')) || /\baborted\b/i.test(String(e?.message || ''))
+
 const DONE = new WeakSet<object>()
 /** What each layer has refused: 'count' | 'ids' | 'stats' | 'page'. */
 const WEAK = new WeakMap<object, Set<string>>()
@@ -157,15 +178,16 @@ export function harden<T extends object> (layer: T): T {
 
   try {
     if (rawCount) {
-      t.queryFeatureCount = (q?: any, opts?: any) => tryPlain('count', () => rawCount(q, opts), async why => {
+      t.queryFeatureCount = (q?: any, opts0?: any) => { const opts = signed(opts0); return tryPlain('count', () => rawCount(q, opts), async why => {
         // The list of ids is not cut off at the service's row limit, so it is the cheapest full count.
         if (rawIds && !weak().has('ids')) { try { const ids = await rawIds(q, opts); if (Array.isArray(ids)) return ids.length } catch (e) { if (isTimeout(e)) throw e; weak().add('ids') } }
         const o = oid()
         return (await rows(start(q), o ? [o] : [], false, why, opts)).features.length
-      })
+      }) }
     }
-    if (rawIds) t.queryObjectIds = (q?: any, opts?: any) => tryPlain('ids', () => rawIds(q, opts), async why => { const o = oid(); if (!o) throw why; return (await rows(start(q), [o], false, why, opts)).features.map((f: any) => attrs(f)[o]).filter((v: any) => v !== null && v !== undefined) })
-    t.queryFeatures = (q0?: any, opts?: any) => {
+    if (rawIds) t.queryObjectIds = (q?: any, opts0?: any, opts: any = signed(opts0)) => tryPlain('ids', () => rawIds(q, opts), async why => { const o = oid(); if (!o) throw why; return (await rows(start(q), [o], false, why, opts)).features.map((f: any) => attrs(f)[o]).filter((v: any) => v !== null && v !== undefined) })
+    t.queryFeatures = (q0?: any, opts0?: any) => {
+      const opts = signed(opts0)
       // A field the layer does not have (a display field left out of the service, say) makes some services
       // refuse the whole request. Such names are taken out of what is asked for and sorted on.
       let q = q0
