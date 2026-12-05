@@ -69,7 +69,7 @@ If you clone the repository instead of using the zip, delete `mappy/src/exb-edit
 
 ## Requirements
 
-- ArcGIS Experience Builder Developer Edition 1.21 (Maps SDK 5.x).
+- ArcGIS Experience Builder Developer Edition 1.22 (Maps SDK 5.2).
 
 ## Publishing updates (for the maintainer)
 

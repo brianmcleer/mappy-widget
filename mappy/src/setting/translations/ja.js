@@ -18,7 +18,7 @@ System.register([], function (e) {
         runScan: "Run deep scan",
         rescan: "Run deep scan again",
         cancel: "キャンセル",
-        scanning: "Scanning...",
+        scanning: "スキャン中...",
         scanDone: "Deep scan finished.",
         scanFailed: "Deep scan failed: {msg}",
         folderTitle: "Installed widget knowledge",

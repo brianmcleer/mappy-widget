@@ -3113,9 +3113,9 @@ export class Mind {
     const view: any = this.ctx.live.view
     // What is open on the map right now wins: a search result or a clicked feature.
     try {
-      const popup = view?.popup
+      const popup = this.mapPopup()
       const g = popup?.selectedFeature?.geometry
-      const at = popup?.visible ? (popup?.location || (g && (g.type === 'point' ? g : g.extent?.center))) : null
+      const at = popup ? (popup.location || (g && (g.type === 'point' ? g : g.extent?.center))) : null
       const ll = at ? this.toLatLon(at) : null
       // The popup is the area he opened to answer about a place (a district around an address): the place is still the address,
       // not the middle of the district.
@@ -3159,11 +3159,23 @@ export class Mind {
     return null
   }
 
+  /** The map's popup while it is showing (the map component's on Maps SDK 5.x, the view's before), else null. */
+  private mapPopup (): any {
+    const live: any = this.ctx.live
+    const p = (live.popup !== undefined ? live.popup : null) || live.view?.popup
+    return p && (p.visible === true || p.open === true) ? p : null
+  }
+
+  /** Closes the map's popup, whichever kind it is. */
+  private closeMapPopup (): void {
+    const live: any = this.ctx.live
+    try { if (typeof live.closePopup === 'function') live.closePopup(); else if (typeof live.view?.closePopup === 'function') live.view.closePopup(); else live.view?.popup?.close?.() } catch (e) { }
+  }
+
   /** The feature open in the map's popup, with the app layer it came from. */
   private popupFeature (): { entry: LayerEntry, graphic: any } | null {
     try {
-      const popup: any = this.ctx.live.view?.popup
-      const g = popup?.visible ? popup.selectedFeature : null
+      const g = this.mapPopup()?.selectedFeature || null
       const layer = g?.sourceLayer || g?.layer
       if (!g?.attributes || !layer) return null
       const entry = this.ctx.live.entries().find(e => this.ctx.live.target(e) === layer || e.layer === layer)
@@ -3200,7 +3212,7 @@ export class Mind {
     const shown = await this.ctx.live.showPlaces(null, [row.point])
     if (this.mcpResults !== result || result.view !== this.ctx.live.view || port !== this.ctx.mcp) return { text: 'The map or results changed. Choose a result from the latest answer.', mood: 'confused' }
     if (!shown) return { text: 'I could not show that location on the map. Try again when the map is ready.', mood: 'confused' }
-    try { this.ctx.live.view.popup?.close?.() } catch (e) { }
+    this.closeMapPopup()
     this.lastPlace = { label: row.label, lat: row.point[0], lon: row.point[1], at: Date.now() }
     if (this.placeConversation) this.placeConversation = { ...this.placeConversation, place: `${row.point[0]}, ${row.point[1]}`, here: false }
     this.lastResults = []; this.addressChoices = null
@@ -4494,7 +4506,7 @@ export class Mind {
         case 'goBack': return this.needMap(async () => (await this.ctx.live.goBack()) ? { text: 'Back to where the map was.', mood: 'acknowledge', actions: [{ type: 'ask', q: 'go back', label: 'Back again' }] } : { text: 'The map has not moved yet, so there is nowhere to go back to.', mood: 'think', suggest: ['Go to the starting view'] })
         case 'resetMap': return this.needMap(async () => {
           this.ctx.live.clear(); this.lastResults = []; this.tablePage = null
-          try { this.ctx.live.view?.closePopup?.() } catch (e) { }
+          this.closeMapPopup()
           await this.ctx.live.goHome()
           if (this.undoBasemap) { try { this.ctx.live.view.map.basemap = this.undoBasemap } catch (e) { } this.undoBasemap = null }
           return { text: 'Map reset: back to the starting view, highlights cleared. Layers are as they were; say "undo layers" or "turn everything off" to change them.', mood: 'trash' }

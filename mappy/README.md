@@ -102,7 +102,7 @@ The bubble is a labelled non-modal dialog that always stays inside the browser t
 
 ## Requirements
 
-- ArcGIS Experience Builder Developer Edition 1.21 (Maps SDK 5.x).
+- ArcGIS Experience Builder Developer Edition 1.22 (Maps SDK 5.2).
 - A Map widget in the app for the map features (optional; app knowledge works without one).
 - Edge or Chrome only for the optional saved-help-files folder import.
 
@@ -122,7 +122,7 @@ The bubble is a labelled non-modal dialog that always stays inside the browser t
    pnpm ci
    ```
 
-   Mappy has no third-party dependencies. Do not run `npm install` inside the widget folder on Experience Builder 1.21.
+   Mappy has no third-party dependencies. Do not run `npm install` inside the widget folder on Experience Builder 1.22.
 4. Start (or restart) Experience Builder (Command Prompt, regular):
 
    ```
@@ -221,7 +221,7 @@ The deep scan result is stored in the widget config (capped near 900 KB; the lea
 
 When explicitly enabled, this widget records anonymous usage counts and errors so the GIS Division can see which widgets and versions are in use and which errors users hit. It records the app id and title, widget name and version, the action name, a truncated error message, the site host name and browser family. It never records usernames, coordinates, addresses, attribute values or URLs with query strings, and it does not record questions users type unless the builder also turns on "Send questions he could not answer". With that on, each question Mappy could not answer is recorded as a `miss` row with the question's words (numbers of three or more digits masked; questions holding a card, Social Security or phone number or an email are skipped), so the people who run the app can see what to teach him. Where the data goes: on page load the widget asks the app's portal for a public item tagged `exb-beacon-sink` and posts to that table. If your portal has no such item, nothing is sent anywhere. To turn it off for an app, switch off **Usage telemetry** in the settings panel (or set `"telemetry": false` in the widget's config), or users can enable Do Not Track in their browser. The shared module is `src/shared/beacon.ts`.
 
-## Experience Builder 1.21 TypeScript editor setup (Visual Studio)
+## Experience Builder 1.22 TypeScript editor setup (Visual Studio)
 
 `tsconfig.json`, `src/exb-editor-shims.d.ts` (copy of the shared master) and `src/vendor-shims.d.ts` (Mappy's additions, `jimuHistory`) let Visual Studio type check the widget without reading `client\node_modules`. They are editor-only; webpack (`pnpm start` in `client`) is the type authority. `tsconfig.json` keeps `"jsx": "react-jsx"` with `"jsxImportSource": "@emotion/react"`, which the build requires. Open the widget folder itself in Visual Studio, not `client`. Quick check in the widget folder: `npx tsc -p .` reports 0 errors (TypeScript 5.6). The editor shims are left out of the release zip; a repo clone can delete them.
 

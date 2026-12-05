@@ -1,8 +1,8 @@
 {
   "name": "mappy",
-  "version": "1.13.0",
+  "version": "1.13.1",
   "scripts": {
-    "test": "node tests/local-assistant.cjs && node tests/typos.cjs && node tests/mcp.cjs && node tests/esri-mcp.cjs && node tests/spatial.cjs"
+    "test": "node tests/local-assistant.cjs && node tests/typos.cjs && node tests/mcp.cjs && node tests/esri-mcp.cjs && node tests/spatial.cjs && node tests/send-place.cjs && node tests/sturdy.cjs && node tests/real-map.cjs"
   },
   "description": "ArcGIS Experience Builder widget: a friendly folded-map assistant that knows every page, widget, link, layer and field in the app it is dropped into, answers questions, opens tools, switches layers and finds features, all in the browser.",
   "keywords": [

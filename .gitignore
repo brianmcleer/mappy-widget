@@ -27,3 +27,6 @@ mcp-server/voice/
 # Python caches
 __pycache__/
 *.pyc
+
+# Cowork working folder (scratch output, never source)
+Claude outputs/

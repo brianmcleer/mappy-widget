@@ -102,7 +102,7 @@ export class LiveMap {
   /** The feature whose popup is open, with its layer's title, or null. */
   selectedFeature (): { title: string, attributes: { [k: string]: any }, fields: Array<{ name: string, alias?: string }> } | null {
     try {
-      const f = this.view?.popup?.selectedFeature
+      const f = this.popup?.selectedFeature
       if (!f) return null
       const layer = f.layer || f.sourceLayer
       return { title: String(layer?.title || ''), attributes: f.attributes || {}, fields: (layer?.fields || []).map((x: any) => ({ name: x.name, alias: x.alias })) }
@@ -170,6 +170,35 @@ export class LiveMap {
   }
 
   get view (): any { return this.jmv?.view || null }
+
+  /*
+    The map's popup. On Maps SDK 5.x (Experience Builder 1.22) the map is an <arcgis-map> component:
+    its popup is mapComponent.popupElement, and view.popup stays undefined until a popup has opened.
+    Older versions only have view.popup. Read it through here, never through view.popup directly.
+  */
+  get popup (): any {
+    const mc: any = (this.jmv as any)?.mapComponent
+    try { if (mc?.popupElement) return mc.popupElement } catch (e) { }
+    return this.view?.popup || null
+  }
+
+  /** True while the map's popup is showing. */
+  popupOpen (): boolean { const p = this.popup; return !!p && (p.visible === true || p.open === true) }
+
+  /** Opens the map's popup on features: the map component's openPopup first, then the view's. */
+  openPopup (options: any): void {
+    const mc: any = (this.jmv as any)?.mapComponent
+    if (typeof mc?.openPopup === 'function') { mc.openPopup(options); return }
+    if (typeof this.view?.openPopup === 'function') this.view.openPopup(options)
+  }
+
+  /** Closes the map's popup, whichever kind it is. */
+  closePopup (): void {
+    const mc: any = (this.jmv as any)?.mapComponent
+    try { if (typeof mc?.closePopup === 'function') { mc.closePopup(); return } } catch (e) { }
+    try { if (typeof this.view?.closePopup === 'function') { this.view.closePopup(); return } } catch (e) { }
+    try { if (this.view?.popup) this.view.popup.visible = false } catch (e) { }
+  }
   get ready (): boolean { return !!this.view }
   /** The layer list Mappy works through, when one publishes the bridge for this map. */
   get bridge (): LayerListBridge | null { return findBridge(this.view) }
@@ -797,10 +826,8 @@ export class LiveMap {
     if (view !== this.view) return
     await this.highlight(r)
     try {
-      if (typeof view.openPopup === 'function') {
-        if (!r.graphic.layer && !r.entry.sublayer) r.graphic.layer = r.entry.layer
-        view.openPopup({ features: [r.graphic], location: isPoint ? g.geometry : (g.geometry.extent?.center || undefined) })
-      }
+      if (!r.graphic.layer && !r.entry.sublayer) r.graphic.layer = r.entry.layer
+      this.openPopup({ features: [r.graphic], location: isPoint ? g.geometry : (g.geometry.extent?.center || undefined) })
     } catch (e) { }
   }
 
@@ -1080,17 +1107,12 @@ export class LiveMap {
       let project = (g: any) => g
       if (!flatEarth) {
         // A local coordinate system (state plane): project from WGS84 first.
+        // (esri/geometry/projection is deprecated and gone from Maps SDK 5.x; the operator has been there since 4.31.)
         try {
           const [op] = await loadArcGISJSAPIModules(['esri/geometry/operators/projectOperator'])
           if (!op.isLoaded()) await op.load()
           project = (g: any) => op.execute(g, sr)
-        } catch (e) {
-          try {
-            const [projection] = await loadArcGISJSAPIModules(['esri/geometry/projection'])
-            await projection.load()
-            project = (g: any) => projection.project(g, sr)
-          } catch (e2) { return false }
-        }
+        } catch (e) { return false }
       }
       const pt = (ll: [number, number]) => project(new Point({ latitude: ll[0], longitude: ll[1] }))
       this.clear()
@@ -1227,7 +1249,7 @@ export class LiveMap {
   /** Zooms to the feature whose popup is open. False when there is none. */
   async zoomToSelected (): Promise<boolean> {
     try {
-      const f = this.view?.popup?.selectedFeature
+      const f = this.popup?.selectedFeature
       if (!f?.geometry) return false
       if (f.geometry.type === 'point') await this.go({ target: f.geometry, scale: Math.min(this.view.scale || SCALE.feature, SCALE.feature) })
       else { const ext = f.geometry.extent; await this.go(ext?.expand ? ext.expand(1.6) : f.geometry); await this.backOffTo(SCALE.closest) }

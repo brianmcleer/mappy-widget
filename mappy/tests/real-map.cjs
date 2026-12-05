@@ -395,6 +395,31 @@ test('words typed into a question never break out of the query: quotes stay insi
   }
 })
 
+test('the map\'s popup is read, opened and closed through the <arcgis-map> component on Maps SDK 5.x, and through the view before it', () => {
+  const { LiveMap } = require('../src/runtime/live.ts')
+  const calls = []
+  // Experience Builder 1.22: view.popup is undefined until a popup opens; the component owns it.
+  const element = { visible: true, selectedFeature: { attributes: { NAME: 'LINCOLN PARK' } } }
+  const live = new LiveMap()
+  live.jmv = { view: { popup: undefined, openPopup: () => calls.push('view.open'), closePopup: () => calls.push('view.close') }, mapComponent: { popupElement: element, openPopup: o => calls.push('component.open'), closePopup: () => calls.push('component.close') } }
+  assert.equal(live.popup, element)
+  assert.equal(live.popupOpen(), true)
+  live.openPopup({ features: [] }); live.closePopup()
+  assert.deepEqual(calls, ['component.open', 'component.close'], 'the component, not the view')
+  // Before 1.22 (no map component): the view.
+  calls.length = 0
+  const old = { visible: false, selectedFeature: null }
+  live.jmv = { view: { popup: old, openPopup: () => calls.push('view.open'), closePopup: () => calls.push('view.close') } }
+  assert.equal(live.popup, old)
+  assert.equal(live.popupOpen(), false)
+  live.openPopup({ features: [] }); live.closePopup()
+  assert.deepEqual(calls, ['view.open', 'view.close'])
+  // Nothing open yet and nothing to call: no error.
+  live.jmv = { view: {} }
+  assert.equal(live.popup, null)
+  live.closePopup()
+})
+
 test('on a map in a local coordinate system, a bare x and y is projected as well as a real point', () => {
   const P = require('../src/runtime/project.ts')
   const sr = { wkid: 32612 }

@@ -1,6 +1,13 @@
-## Unreleased
+## 1.13.1 (2026-12-04)
 
-Checked against Esri's own developer guidance for the ArcGIS Maps SDK for JavaScript, Calcite and authentication ([Esri/esri-developer-agent-skills](https://github.com/Esri/esri-developer-agent-skills)); the full list is in [docs/esri-guidance.md](docs/esri-guidance.md). Most of it he already met. What changed:
+Esri check for Experience Builder 1.22 (GIS Division widget checklist, Section 22). Experience Builder 1.22 ships Maps SDK for JavaScript 5.2.0 (`@arcgis/core` 5.2.0).
+
+- The map's popup is read, opened and closed through the `<arcgis-map>` component on Maps SDK 5.x (`mapComponent.popupElement`, `openPopup`, `closePopup`), with the view's popup only as the fallback for older versions. On 5.x `view.popup` is undefined until a popup has opened, so "who owns it" and "zoom to it" after a click could miss the feature. Tested on both kinds of map.
+- The fallback to `esri/geometry/projection` (deprecated, gone from Maps SDK 5.x) is removed; the project operator is used on its own, as everywhere else in Mappy.
+- Requirements in both READMEs name Experience Builder 1.22. The `npm test` script runs every suite.
+- No `esri/widgets` imports, `highlightOptions`, `.watch()`, `geometryEngine`, `view.ui` or `__esri` types in the widget's own code.
+
+Also checked against Esri's own developer guidance for the ArcGIS Maps SDK for JavaScript, Calcite and authentication ([Esri/esri-developer-agent-skills](https://github.com/Esri/esri-developer-agent-skills)); the full list is in [docs/esri-guidance.md](docs/esri-guidance.md). Most of it he already met. What changed:
 
 - The field that names a thing is now chosen the way Esri sets out: the popup's title, then the first column of the layer's table, then the field the map's labels are drawn from, then the service's display field. Lists, search results and "closest" answers use it. (A real service had a street number for its display field, so results were called "540".)
 - Old work is cancelled. Every layer query carries the current question's cancel signal; a new question that arrives before the last one finished cancels it, and so does closing the widget.
