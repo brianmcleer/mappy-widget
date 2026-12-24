@@ -4,7 +4,7 @@ name: Knowledge feed
 
 on:
   push:
-    branches: [master]
+    branches: [main]
     paths: [knowledge/knowledge.json, knowledge/build.mjs]
   workflow_dispatch:
 
